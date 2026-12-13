@@ -16,6 +16,7 @@ import 'domain/services/notification_service.dart';
 import 'data/providers.dart';
 import 'data/repository/task_repository.dart';
 import 'core/feedback_service.dart';
+import 'core/cloud_sync_provider.dart';
 
 void _logError(String msg) {
   try {
@@ -84,6 +85,9 @@ class _EpicordiaAppState extends ConsumerState<EpicordiaApp> with WidgetsBinding
 
       // Clean up completed tasks exceeding auto-delete retention period
       await ref.read(taskRepositoryProvider).cleanUpCompletedTasks();
+
+      // Initialize optional Google Drive cloud sync (silent if not connected)
+      unawaited(ref.read(cloudSyncProvider.notifier).initialize());
     });
 
     // Check periodically for recurring tasks crossing period boundaries
@@ -96,6 +100,7 @@ class _EpicordiaAppState extends ConsumerState<EpicordiaApp> with WidgetsBinding
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(taskRepositoryProvider).resetCompletedRecurringTasks();
+      unawaited(ref.read(cloudSyncProvider.notifier).onAppResumed());
     }
   }
 

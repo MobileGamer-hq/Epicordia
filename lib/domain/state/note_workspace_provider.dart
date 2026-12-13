@@ -4,22 +4,26 @@ class NoteTabItem {
   final String id;
   final String title;
   final bool isNew;
+  final String? initialFolder;
 
   const NoteTabItem({
     required this.id,
     required this.title,
     this.isNew = false,
+    this.initialFolder,
   });
 
   NoteTabItem copyWith({
     String? id,
     String? title,
     bool? isNew,
+    String? initialFolder,
   }) {
     return NoteTabItem(
       id: id ?? this.id,
       title: title ?? this.title,
       isNew: isNew ?? this.isNew,
+      initialFolder: initialFolder ?? this.initialFolder,
     );
   }
 
@@ -30,10 +34,11 @@ class NoteTabItem {
           runtimeType == other.runtimeType &&
           id == other.id &&
           title == other.title &&
-          isNew == other.isNew;
+          isNew == other.isNew &&
+          initialFolder == other.initialFolder;
 
   @override
-  int get hashCode => id.hashCode ^ title.hashCode ^ isNew.hashCode;
+  int get hashCode => id.hashCode ^ title.hashCode ^ isNew.hashCode ^ initialFolder.hashCode;
 }
 
 class NoteWorkspaceState {
@@ -165,7 +170,7 @@ class NoteWorkspaceNotifier extends Notifier<NoteWorkspaceState> {
   }
 
   /// Open a new blank note tab
-  void openNewNote({int? targetPane}) {
+  void openNewNote({int? targetPane, String? folder}) {
     final paneIdx = targetPane ?? state.activePaneIndex;
     final targetTabs = List<NoteTabItem>.from(state.panes[paneIdx]);
     final otherPaneIdx = 1 - paneIdx;
@@ -175,6 +180,7 @@ class NoteWorkspaceNotifier extends Notifier<NoteWorkspaceState> {
       id: 'new_${DateTime.now().millisecondsSinceEpoch}',
       title: 'Untitled Note',
       isNew: true,
+      initialFolder: folder,
     );
     targetTabs.add(newTab);
 

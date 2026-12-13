@@ -130,6 +130,9 @@ class EpiToolExecutor {
         case 'delete_schedule_slot':
           return await _executeDeleteScheduleSlot(action);
 
+        case 'clear_schedule_slots':
+          return await _executeClearScheduleSlots(action);
+
         case 'query_boards':
           return await _executeQueryBoards(action);
 
@@ -1535,6 +1538,20 @@ class EpiToolExecutor {
     final location = action.parameters['location']?.toString();
     final rawNotes = action.parameters['notes']?.toString();
     final notes = rawNotes != null ? _stripDashes(rawNotes) : null;
+    final rawColor = action.parameters['color_tag']?.toString() ?? action.parameters['category']?.toString();
+    String? colorTag;
+    if (rawColor != null && rawColor.isNotEmpty) {
+      final lc = rawColor.toLowerCase();
+      if (lc == 'class' || lc == 'classes' || lc == 'course' || lc == 'lecture') {
+        colorTag = '#3b82f6';
+      } else if (lc == 'study' || lc == 'revision') {
+        colorTag = '#10b981';
+      } else if (rawColor.startsWith('#')) {
+        colorTag = rawColor;
+      } else {
+        colorTag = rawColor;
+      }
+    }
 
     final newSlotId = DateTime.now().millisecondsSinceEpoch.toString();
     final timetableDao = ref.read(timetableDaoProvider);
@@ -1565,6 +1582,7 @@ class EpiToolExecutor {
       endTime: endTime,
       location: location != null ? drift.Value(location) : const drift.Value.absent(),
       notes: notes != null ? drift.Value(notes) : const drift.Value.absent(),
+      colorTag: colorTag != null ? drift.Value(colorTag) : const drift.Value.absent(),
     ));
 
     ref.read(epiActionLogProvider.notifier).recordAction(EpiLogEntry(
@@ -1593,6 +1611,8 @@ class EpiToolExecutor {
         'startTime': startTime,
         'endTime': endTime,
         'location': location,
+        'colorTag': colorTag,
+        'category': action.parameters['category'] ?? (colorTag == '#3b82f6' ? 'class' : (colorTag == '#10b981' ? 'study' : null)),
         'type': 'schedule',
         'verified': true,
       },
@@ -1624,6 +1644,21 @@ class EpiToolExecutor {
     final rawNotes = action.parameters['notes'];
     final notes = rawNotes != null ? _stripDashes(rawNotes.toString()) : existing.notes;
 
+    final rawColor = action.parameters['color_tag']?.toString() ?? action.parameters['category']?.toString();
+    String? colorTag;
+    if (rawColor != null && rawColor.isNotEmpty) {
+      final lc = rawColor.toLowerCase();
+      if (lc == 'class' || lc == 'classes' || lc == 'course' || lc == 'lecture') {
+        colorTag = '#3b82f6';
+      } else if (lc == 'study' || lc == 'revision') {
+        colorTag = '#10b981';
+      } else if (rawColor.startsWith('#')) {
+        colorTag = rawColor;
+      } else {
+        colorTag = rawColor;
+      }
+    }
+
     final updatedFields = <String>[];
     if (rawTitle != null && rawTitle != existing.title) updatedFields.add('title');
     if (action.parameters['day_of_week'] != null && dayOfWeek != existing.dayOfWeek) updatedFields.add('day_of_week');
@@ -1650,6 +1685,7 @@ class EpiToolExecutor {
       endTime: endTime,
       location: drift.Value(location),
       notes: drift.Value(notes),
+      colorTag: drift.Value(colorTag ?? existing.colorTag),
     );
 
     final wasNoOp = updatedFields.isEmpty;
@@ -1740,6 +1776,57 @@ class EpiToolExecutor {
       status: ActionExecutionStatus.success,
       message: 'Deleted schedule slot "${existing.title}"',
       entityIds: [slotId],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeClearScheduleSlots(EpiActionCall action) async {
+    final filterType = action.parameters['filter_type']?.toString().toLowerCase().trim();
+    final dayOfWeek = (action.parameters['day_of_week'] as num?)?.toInt();
+
+    final timetableDao = ref.read(timetableDaoProvider);
+    final allSlots = await timetableDao.getAllSlots();
+
+    final toDelete = allSlots.where((s) {
+      if (dayOfWeek != null && s.dayOfWeek != dayOfWeek) return false;
+      if (filterType != null && filterType.isNotEmpty && filterType != 'all') {
+        final matchesColor = s.colorTag?.toLowerCase().contains(filterType) ?? false;
+        final matchesTitle = s.title.toLowerCase().contains(filterType);
+        final matchesNotes = s.notes?.toLowerCase().contains(filterType) ?? false;
+        final isClassType = filterType == 'class' || filterType == 'classes' || filterType == 'course';
+        final isStudyType = filterType == 'study' || filterType == 'revision';
+        final isClassColor = s.colorTag == '#3b82f6';
+        final isStudyColor = s.colorTag == '#10b981';
+
+        if (isClassType && isClassColor) return true;
+        if (isStudyType && isStudyColor) return true;
+        if (!matchesColor && !matchesTitle && !matchesNotes) return false;
+      }
+      return true;
+    }).toList();
+
+    for (final s in toDelete) {
+      await timetableDao.deleteSlot(s.id);
+    }
+
+    final reason = action.parameters['reason']?.toString();
+    final count = toDelete.length;
+    final label = filterType != null && filterType != 'all' ? ' "$filterType"' : '';
+    final msg = count > 0
+        ? 'Cleared $count schedule ${count == 1 ? "slot" : "slots"}$label'
+        : 'No matching schedule slots found to clear';
+
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: reason != null ? '$msg ($reason)' : msg,
+      entityIds: toDelete.map((s) => s.id).toList(),
+      outputData: {
+        'clearedCount': count,
+        'filterType': filterType,
+        'dayOfWeek': dayOfWeek,
+        'verified': true,
+      },
       timestamp: DateTime.now(),
     );
   }

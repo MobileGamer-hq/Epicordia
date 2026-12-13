@@ -126,6 +126,8 @@ class EpiApiService {
       'endTime': s.endTime,
       'location': s.location,
       'notes': s.notes,
+      'colorTag': s.colorTag,
+      'category': s.colorTag == '#3b82f6' ? 'class' : (s.colorTag == '#10b981' ? 'study' : null),
     }).toList();
 
     // 4. Tasks and Subtasks
@@ -488,10 +490,17 @@ class EpiApiService {
         ? [baseUrl]
         : [mainEndpoint, backupEndpoint];
 
-    yield const EpiStreamEvent(
-      type: EpiStreamEventType.status,
-      statusMessage: 'Connecting to Epi...',
-    );
+    if (toolResults != null && toolResults.isNotEmpty) {
+      yield const EpiStreamEvent(
+        type: EpiStreamEventType.status,
+        statusMessage: 'Epi is confirming actions...',
+      );
+    } else {
+      yield const EpiStreamEvent(
+        type: EpiStreamEventType.status,
+        statusMessage: 'Connecting to Epi...',
+      );
+    }
 
     final effectiveMessage = buildPromptWithAttachments(message, attachedItems);
 
@@ -515,10 +524,17 @@ class EpiApiService {
       if (inFlightToolCalls != null) 'inFlightToolCalls': inFlightToolCalls.map((a) => a.toJson()).toList(),
     });
 
-    yield const EpiStreamEvent(
-      type: EpiStreamEventType.status,
-      statusMessage: 'Epi is thinking...',
-    );
+    if (toolResults != null && toolResults.isNotEmpty) {
+      yield const EpiStreamEvent(
+        type: EpiStreamEventType.status,
+        statusMessage: 'Epi is confirming whether actions worked...',
+      );
+    } else {
+      yield const EpiStreamEvent(
+        type: EpiStreamEventType.status,
+        statusMessage: 'Epi is thinking...',
+      );
+    }
 
     bool streamSucceeded = false;
 

@@ -93,6 +93,15 @@ class EpiChatRepository {
       'DELETE FROM epi_conversations WHERE id = ?;',
       [conversationId],
     );
+    try {
+      await _db.customStatement(
+        '''
+        INSERT OR REPLACE INTO sync_tombstones (entity_type, entity_id, deleted_at)
+        VALUES ('epi_conversation', ?, ?);
+        ''',
+        [conversationId, DateTime.now().toUtc().toIso8601String()],
+      );
+    } catch (_) {}
   }
 
   Future<List<EpiChatMessage>> getMessages(String conversationId) async {

@@ -31,6 +31,7 @@ class Pins extends Table {
   TextColumn get parentFrameId => text().nullable().references(Pins, #id, onDelete: KeyAction.setNull)();
   TextColumn get linkedBoardId => text().nullable().references(Boards, #id, onDelete: KeyAction.cascade)();
   TextColumn get tags => text().nullable()();
+  TextColumn get folder => text().nullable()();
   BoolColumn get isLocked => boolean().withDefault(const Constant(false))();
   DateTimeColumn get entryDate => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
@@ -82,6 +83,7 @@ class Connectors extends Table {
   TextColumn get style => text().withDefault(const Constant('straight'))();
   RealColumn get bendOffsetX => real().nullable()();
   RealColumn get bendOffsetY => real().nullable()();
+  DateTimeColumn get modifiedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -118,3 +120,14 @@ class TimetableSlots extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Records deleted entity IDs so deletions propagate cleanly across synced devices.
+@DataClassName('SyncTombstoneEntity')
+class SyncTombstones extends Table {
+  TextColumn get entityType => text()();
+  TextColumn get entityId => text()();
+  /// ISO-8601 UTC timestamp of deletion.
+  TextColumn get deletedAt => text()();
+
+  @override
+  Set<Column> get primaryKey => {entityType, entityId};
+}

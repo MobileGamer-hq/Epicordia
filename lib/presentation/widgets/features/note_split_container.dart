@@ -52,6 +52,7 @@ class NoteSplitContainer extends ConsumerWidget {
               key: ValueKey(activeTab0.id),
               noteId: activeTab0.id,
               isNewNote: activeTab0.isNew,
+              initialFolder: activeTab0.initialFolder,
               onTitleChanged: (title) => notifier.updateTabTitle(activeTab0.id, title),
               onNotePersisted: (newId, title) => notifier.updateTabId(activeTab0.id, newId, title: title),
               onDelete: () => notifier.closeTab(0, active0Idx),
@@ -100,6 +101,7 @@ class NoteSplitContainer extends ConsumerWidget {
                             key: ValueKey(activeTab0.id),
                             noteId: activeTab0.id,
                             isNewNote: activeTab0.isNew,
+                            initialFolder: activeTab0.initialFolder,
                             onTitleChanged: (title) => notifier.updateTabTitle(activeTab0.id, title),
                             onNotePersisted: (newId, title) =>
                                 notifier.updateTabId(activeTab0.id, newId, title: title),
@@ -158,6 +160,7 @@ class NoteSplitContainer extends ConsumerWidget {
                             key: ValueKey(activeTab1.id),
                             noteId: activeTab1.id,
                             isNewNote: activeTab1.isNew,
+                            initialFolder: activeTab1.initialFolder,
                             onTitleChanged: (title) => notifier.updateTabTitle(activeTab1.id, title),
                             onNotePersisted: (newId, title) =>
                                 notifier.updateTabId(activeTab1.id, newId, title: title),

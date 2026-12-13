@@ -24,7 +24,7 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final width = MediaQuery.of(context).size.width;
-      final isWide = width >= 1024;
+      final isWide = width >= 900;
       String? initialTitle;
       if (widget.noteId != null && !widget.noteId!.startsWith('new_')) {
         final note = await ref.read(pinDaoProvider).getPin(widget.noteId!);
@@ -35,7 +35,7 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
       }
       ref.read(noteWorkspaceProvider.notifier).initialize(
             initialNoteId: widget.noteId,
-            initialTitle: initialTitle ?? (widget.noteId != null ? 'Untitled Note' : 'Untitled Note'),
+            initialTitle: initialTitle ?? 'Untitled Note',
             isWideScreen: isWide,
           );
     });
@@ -52,14 +52,22 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
   void _onNoteSelectedInSidebar(String selectedId, String title, bool isMobile) {
     ref.read(noteWorkspaceProvider.notifier).openNote(selectedId, title: title);
     if (isMobile && _scaffoldKey.currentState?.isDrawerOpen == true) {
-      Navigator.of(context).pop(); // Close mobile drawer
+      Navigator.of(context).pop();
     }
   }
 
-  void _onNewNoteInSidebar(bool isMobile) {
-    ref.read(noteWorkspaceProvider.notifier).openNewNote();
+  void _onNewNoteInSidebar({String? folder, required bool isMobile}) {
+    ref.read(noteWorkspaceProvider.notifier).openNewNote(folder: folder);
     if (isMobile && _scaffoldKey.currentState?.isDrawerOpen == true) {
-      Navigator.of(context).pop(); // Close mobile drawer
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _exitWorkspace(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/notes');
     }
   }
 
@@ -70,9 +78,11 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgApp = isDark ? EpicordiaColors.surfaceAppDark : EpicordiaColors.surfaceAppLight;
+    final bgChrome = isDark ? EpicordiaColors.surfaceSunkenDark : EpicordiaColors.surfaceSunkenLight;
+    final borderClr = isDark ? EpicordiaColors.borderSubtleDark : EpicordiaColors.borderSubtleLight;
     final textPrimary = isDark ? EpicordiaColors.textPrimaryDark : EpicordiaColors.textPrimaryLight;
     final textTertiary = isDark ? EpicordiaColors.textTertiaryDark : EpicordiaColors.textTertiaryLight;
-    final activeBlue = isDark ? EpicordiaColors.blue300 : EpicordiaColors.blue600;
+    final activeBlue = isDark ? EpicordiaColors.blue400 : EpicordiaColors.blue600;
 
     final activeTab = workspaceState.activeTabInActivePane;
     final activeNoteId = activeTab?.id;
@@ -81,9 +91,134 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
       builder: (context, constraints) {
         final screenWidth = constraints.maxWidth;
         final isMobile = screenWidth < 768;
-        final isTablet = screenWidth >= 768 && screenWidth < 1024;
-        final canSplit = screenWidth >= 850;
+        final isTablet = screenWidth >= 768 && screenWidth < 1080;
+        final canSplit = screenWidth >= 880;
 
+        // Wide-screen layout (Tablet & Desktop): slim integrated workspace chrome instead of heavy AppBar
+        if (!isMobile) {
+          return Scaffold(
+            key: _scaffoldKey,
+            backgroundColor: bgApp,
+            body: SafeArea(
+              child: Column(
+                children: [
+                  // Slim 40px top workspace bar
+                  Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: bgChrome,
+                      border: Border(
+                        bottom: BorderSide(color: borderClr.withValues(alpha: 0.7)),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(),
+                          icon: Icon(Icons.arrow_back_rounded, color: textPrimary, size: 18),
+                          tooltip: 'Back to Notes',
+                          onPressed: () => _exitWorkspace(context),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(),
+                          icon: Icon(
+                            workspaceState.isSidebarOpen
+                                ? Icons.view_sidebar_rounded
+                                : Icons.view_sidebar_outlined,
+                            color: workspaceState.isSidebarOpen ? activeBlue : textTertiary,
+                            size: 18,
+                          ),
+                          tooltip: workspaceState.isSidebarOpen ? 'Hide Library' : 'Show Library',
+                          onPressed: () => notifier.toggleSidebar(),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            activeTab?.title.isNotEmpty == true ? activeTab!.title : 'Notes',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (canSplit)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.all(4),
+                            constraints: const BoxConstraints(),
+                            icon: Icon(
+                              workspaceState.isSplit
+                                  ? Icons.vertical_split_rounded
+                                  : Icons.vertical_split_outlined,
+                              color: workspaceState.isSplit ? activeBlue : textTertiary,
+                              size: 18,
+                            ),
+                            tooltip: workspaceState.isSplit ? 'Close Split View' : 'Split Editor Right',
+                            onPressed: () {
+                              if (workspaceState.isSplit) {
+                                notifier.closeSplit();
+                              } else {
+                                notifier.splitPane();
+                              }
+                            },
+                          ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () => _exitWorkspace(context),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: Size.zero,
+                          ),
+                          child: Text(
+                            'Done',
+                            style: TextStyle(
+                              color: activeBlue,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Main workspace body: Sidebar + Split/Tabbed Editor
+                  Expanded(
+                    child: Row(
+                      children: [
+                        if (workspaceState.isSidebarOpen)
+                          NoteExplorerSidebar(
+                            width: isTablet ? 244 : 272,
+                            activeNoteId: activeNoteId,
+                            onNoteSelected: (id, title) => _onNoteSelectedInSidebar(id, title, false),
+                            onNewNote: ({folder}) => _onNewNoteInSidebar(folder: folder, isMobile: false),
+                            onCollapse: () => notifier.toggleSidebar(force: false),
+                          ),
+                        Expanded(
+                          child: NoteSplitContainer(
+                            isWideScreen: true,
+                            canSplit: canSplit,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        // Mobile layout (< 768px): compact AppBar + slide-out Drawer
         return Scaffold(
           key: _scaffoldKey,
           backgroundColor: bgApp,
@@ -93,33 +228,16 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
             scrolledUnderElevation: 0,
             leading: IconButton(
               icon: Icon(Icons.arrow_back, color: textPrimary),
-              onPressed: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.go('/notes');
-                }
-              },
+              onPressed: () => _exitWorkspace(context),
             ),
             titleSpacing: 0,
             title: Row(
               children: [
-                // Sidebar Toggle Button
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    workspaceState.isSidebarOpen ? Icons.view_sidebar : Icons.view_sidebar_outlined,
-                    color: workspaceState.isSidebarOpen ? activeBlue : textTertiary,
-                    size: 20,
-                  ),
-                  tooltip: workspaceState.isSidebarOpen ? 'Hide Sidebar' : 'Show Sidebar',
-                  onPressed: () {
-                    if (isMobile) {
-                      _scaffoldKey.currentState?.openDrawer();
-                    } else {
-                      notifier.toggleSidebar();
-                    }
-                  },
+                  icon: Icon(Icons.view_sidebar_outlined, color: textTertiary, size: 20),
+                  tooltip: 'Show Library',
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                 ),
                 const SizedBox(width: 4),
                 Expanded(
@@ -139,36 +257,10 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
               ],
             ),
             actions: [
-              // Split Pane Toggle in AppBar if screen allows splitting
-              if (canSplit)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    workspaceState.isSplit ? Icons.vertical_split : Icons.vertical_split_outlined,
-                    color: workspaceState.isSplit ? activeBlue : textTertiary,
-                    size: 20,
-                  ),
-                  tooltip: workspaceState.isSplit ? 'Close Split View' : 'Split Editor Right',
-                  onPressed: () {
-                    if (workspaceState.isSplit) {
-                      notifier.closeSplit();
-                    } else {
-                      notifier.splitPane();
-                    }
-                  },
-                ),
-
-              // Done button
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: TextButton(
-                  onPressed: () {
-                    if (context.canPop()) {
-                      context.pop();
-                    } else {
-                      context.go('/notes');
-                    }
-                  },
+                  onPressed: () => _exitWorkspace(context),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -185,40 +277,21 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
               ),
             ],
           ),
-          drawer: isMobile
-              ? Drawer(
-                  child: SafeArea(
-                    child: NoteExplorerSidebar(
-                      width: double.infinity,
-                      activeNoteId: activeNoteId,
-                      onNoteSelected: (id, title) => _onNoteSelectedInSidebar(id, title, true),
-                      onNewNote: () => _onNewNoteInSidebar(true),
-                    ),
-                  ),
-                )
-              : null,
-          body: SafeArea(
+          drawer: Drawer(
+            child: SafeArea(
+              child: NoteExplorerSidebar(
+                width: double.infinity,
+                activeNoteId: activeNoteId,
+                onNoteSelected: (id, title) => _onNoteSelectedInSidebar(id, title, true),
+                onNewNote: ({folder}) => _onNewNoteInSidebar(folder: folder, isMobile: true),
+              ),
+            ),
+          ),
+          body: const SafeArea(
             top: false,
-            child: Row(
-              children: [
-                // Sidebar on Desktop / Tablet (if open)
-                if (!isMobile && workspaceState.isSidebarOpen)
-                  NoteExplorerSidebar(
-                    width: isTablet ? 240 : 280,
-                    activeNoteId: activeNoteId,
-                    onNoteSelected: (id, title) => _onNoteSelectedInSidebar(id, title, false),
-                    onNewNote: () => _onNewNoteInSidebar(false),
-                    onCollapse: () => notifier.toggleSidebar(force: false),
-                  ),
-
-                // Editor area (Single or Split)
-                Expanded(
-                  child: NoteSplitContainer(
-                    isWideScreen: !isMobile,
-                    canSplit: canSplit,
-                  ),
-                ),
-              ],
+            child: NoteSplitContainer(
+              isWideScreen: false,
+              canSplit: false,
             ),
           ),
         );

@@ -17,6 +17,7 @@ import '../../domain/state/journaling_provider.dart';
 import '../../core/task_settings_provider.dart';
 import '../../core/tutorial_provider.dart';
 import '../widgets/tutorial/feature_walkthrough_dialog.dart';
+import '../widgets/cloud_sync_card.dart';
 
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -1085,20 +1086,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
             // ── Data & Backup ─────────────────────────────────────
             const _SectionHeader(
-                icon: Icons.cloud_outlined, label: 'Data ',),
+                icon: Icons.cloud_outlined, label: 'Data & Backup',),
             const SizedBox(height: 10),
             _Card(
               child: Column(
                 children: [
-                  // Text(
-                  //   'Do What You Want With Your Data',
-                  //   style: TextStyle(
-                  //     fontSize: 14,
-                  //     color: isDark
-                  //         ? EpicordiaColors.textSecondaryDark
-                  //         : EpicordiaColors.textSecondaryLight,
-                  //   ),
-                  // ),
+                  const CloudSyncCard(),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Divider(height: 1),
+                  ),
                   Row(
                     children: [
                       Expanded(

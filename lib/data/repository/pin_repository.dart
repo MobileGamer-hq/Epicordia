@@ -60,6 +60,18 @@ class PinRepository {
     return ref.read(pinDaoProvider).deletePin(id);
   }
 
+  Future<void> updateFolderForPin(String pinId, String? folder) {
+    return ref.read(pinDaoProvider).updateFolderForPin(pinId, folder);
+  }
+
+  Future<void> renameFolder(String oldFolder, String newFolder) {
+    return ref.read(pinDaoProvider).renameFolder(oldFolder, newFolder);
+  }
+
+  Future<void> clearFolder(String folderName) {
+    return ref.read(pinDaoProvider).clearFolder(folderName);
+  }
+
   Future<void> updatePinPosition(
     String id, {
     required double x,

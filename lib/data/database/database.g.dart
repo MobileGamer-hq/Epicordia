@@ -701,6 +701,15 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, PinEntity> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _folderMeta = const VerificationMeta('folder');
+  @override
+  late final GeneratedColumn<String> folder = GeneratedColumn<String>(
+    'folder',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _isLockedMeta = const VerificationMeta(
     'isLocked',
   );
@@ -767,6 +776,7 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, PinEntity> {
     parentFrameId,
     linkedBoardId,
     tags,
+    folder,
     isLocked,
     entryDate,
     createdAt,
@@ -869,6 +879,12 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, PinEntity> {
         tags.isAcceptableOrUnknown(data['tags']!, _tagsMeta),
       );
     }
+    if (data.containsKey('folder')) {
+      context.handle(
+        _folderMeta,
+        folder.isAcceptableOrUnknown(data['folder']!, _folderMeta),
+      );
+    }
     if (data.containsKey('is_locked')) {
       context.handle(
         _isLockedMeta,
@@ -958,6 +974,10 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, PinEntity> {
         DriftSqlType.string,
         data['${effectivePrefix}tags'],
       ),
+      folder: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder'],
+      ),
       isLocked: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_locked'],
@@ -998,6 +1018,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
   final String? parentFrameId;
   final String? linkedBoardId;
   final String? tags;
+  final String? folder;
   final bool isLocked;
   final DateTime? entryDate;
   final DateTime createdAt;
@@ -1017,6 +1038,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
     this.parentFrameId,
     this.linkedBoardId,
     this.tags,
+    this.folder,
     required this.isLocked,
     this.entryDate,
     required this.createdAt,
@@ -1050,6 +1072,9 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
     }
     if (!nullToAbsent || tags != null) {
       map['tags'] = Variable<String>(tags);
+    }
+    if (!nullToAbsent || folder != null) {
+      map['folder'] = Variable<String>(folder);
     }
     map['is_locked'] = Variable<bool>(isLocked);
     if (!nullToAbsent || entryDate != null) {
@@ -1086,6 +1111,9 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
           ? const Value.absent()
           : Value(linkedBoardId),
       tags: tags == null && nullToAbsent ? const Value.absent() : Value(tags),
+      folder: folder == null && nullToAbsent
+          ? const Value.absent()
+          : Value(folder),
       isLocked: Value(isLocked),
       entryDate: entryDate == null && nullToAbsent
           ? const Value.absent()
@@ -1115,6 +1143,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
       parentFrameId: serializer.fromJson<String?>(json['parentFrameId']),
       linkedBoardId: serializer.fromJson<String?>(json['linkedBoardId']),
       tags: serializer.fromJson<String?>(json['tags']),
+      folder: serializer.fromJson<String?>(json['folder']),
       isLocked: serializer.fromJson<bool>(json['isLocked']),
       entryDate: serializer.fromJson<DateTime?>(json['entryDate']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -1139,6 +1168,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
       'parentFrameId': serializer.toJson<String?>(parentFrameId),
       'linkedBoardId': serializer.toJson<String?>(linkedBoardId),
       'tags': serializer.toJson<String?>(tags),
+      'folder': serializer.toJson<String?>(folder),
       'isLocked': serializer.toJson<bool>(isLocked),
       'entryDate': serializer.toJson<DateTime?>(entryDate),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -1161,6 +1191,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
     Value<String?> parentFrameId = const Value.absent(),
     Value<String?> linkedBoardId = const Value.absent(),
     Value<String?> tags = const Value.absent(),
+    Value<String?> folder = const Value.absent(),
     bool? isLocked,
     Value<DateTime?> entryDate = const Value.absent(),
     DateTime? createdAt,
@@ -1184,6 +1215,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
         ? linkedBoardId.value
         : this.linkedBoardId,
     tags: tags.present ? tags.value : this.tags,
+    folder: folder.present ? folder.value : this.folder,
     isLocked: isLocked ?? this.isLocked,
     entryDate: entryDate.present ? entryDate.value : this.entryDate,
     createdAt: createdAt ?? this.createdAt,
@@ -1209,6 +1241,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
           ? data.linkedBoardId.value
           : this.linkedBoardId,
       tags: data.tags.present ? data.tags.value : this.tags,
+      folder: data.folder.present ? data.folder.value : this.folder,
       isLocked: data.isLocked.present ? data.isLocked.value : this.isLocked,
       entryDate: data.entryDate.present ? data.entryDate.value : this.entryDate,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
@@ -1235,6 +1268,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
           ..write('parentFrameId: $parentFrameId, ')
           ..write('linkedBoardId: $linkedBoardId, ')
           ..write('tags: $tags, ')
+          ..write('folder: $folder, ')
           ..write('isLocked: $isLocked, ')
           ..write('entryDate: $entryDate, ')
           ..write('createdAt: $createdAt, ')
@@ -1259,6 +1293,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
     parentFrameId,
     linkedBoardId,
     tags,
+    folder,
     isLocked,
     entryDate,
     createdAt,
@@ -1282,6 +1317,7 @@ class PinEntity extends DataClass implements Insertable<PinEntity> {
           other.parentFrameId == this.parentFrameId &&
           other.linkedBoardId == this.linkedBoardId &&
           other.tags == this.tags &&
+          other.folder == this.folder &&
           other.isLocked == this.isLocked &&
           other.entryDate == this.entryDate &&
           other.createdAt == this.createdAt &&
@@ -1303,6 +1339,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
   final Value<String?> parentFrameId;
   final Value<String?> linkedBoardId;
   final Value<String?> tags;
+  final Value<String?> folder;
   final Value<bool> isLocked;
   final Value<DateTime?> entryDate;
   final Value<DateTime> createdAt;
@@ -1323,6 +1360,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
     this.parentFrameId = const Value.absent(),
     this.linkedBoardId = const Value.absent(),
     this.tags = const Value.absent(),
+    this.folder = const Value.absent(),
     this.isLocked = const Value.absent(),
     this.entryDate = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1344,6 +1382,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
     this.parentFrameId = const Value.absent(),
     this.linkedBoardId = const Value.absent(),
     this.tags = const Value.absent(),
+    this.folder = const Value.absent(),
     this.isLocked = const Value.absent(),
     this.entryDate = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1366,6 +1405,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
     Expression<String>? parentFrameId,
     Expression<String>? linkedBoardId,
     Expression<String>? tags,
+    Expression<String>? folder,
     Expression<bool>? isLocked,
     Expression<DateTime>? entryDate,
     Expression<DateTime>? createdAt,
@@ -1387,6 +1427,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
       if (parentFrameId != null) 'parent_frame_id': parentFrameId,
       if (linkedBoardId != null) 'linked_board_id': linkedBoardId,
       if (tags != null) 'tags': tags,
+      if (folder != null) 'folder': folder,
       if (isLocked != null) 'is_locked': isLocked,
       if (entryDate != null) 'entry_date': entryDate,
       if (createdAt != null) 'created_at': createdAt,
@@ -1410,6 +1451,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
     Value<String?>? parentFrameId,
     Value<String?>? linkedBoardId,
     Value<String?>? tags,
+    Value<String?>? folder,
     Value<bool>? isLocked,
     Value<DateTime?>? entryDate,
     Value<DateTime>? createdAt,
@@ -1431,6 +1473,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
       parentFrameId: parentFrameId ?? this.parentFrameId,
       linkedBoardId: linkedBoardId ?? this.linkedBoardId,
       tags: tags ?? this.tags,
+      folder: folder ?? this.folder,
       isLocked: isLocked ?? this.isLocked,
       entryDate: entryDate ?? this.entryDate,
       createdAt: createdAt ?? this.createdAt,
@@ -1484,6 +1527,9 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
     if (tags.present) {
       map['tags'] = Variable<String>(tags.value);
     }
+    if (folder.present) {
+      map['folder'] = Variable<String>(folder.value);
+    }
     if (isLocked.present) {
       map['is_locked'] = Variable<bool>(isLocked.value);
     }
@@ -1519,6 +1565,7 @@ class PinsCompanion extends UpdateCompanion<PinEntity> {
           ..write('parentFrameId: $parentFrameId, ')
           ..write('linkedBoardId: $linkedBoardId, ')
           ..write('tags: $tags, ')
+          ..write('folder: $folder, ')
           ..write('isLocked: $isLocked, ')
           ..write('entryDate: $entryDate, ')
           ..write('createdAt: $createdAt, ')
@@ -2804,6 +2851,18 @@ class $ConnectorsTable extends Connectors
     type: DriftSqlType.double,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _modifiedAtMeta = const VerificationMeta(
+    'modifiedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> modifiedAt = GeneratedColumn<DateTime>(
+    'modified_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2814,6 +2873,7 @@ class $ConnectorsTable extends Connectors
     style,
     bendOffsetX,
     bendOffsetY,
+    modifiedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2886,6 +2946,12 @@ class $ConnectorsTable extends Connectors
         ),
       );
     }
+    if (data.containsKey('modified_at')) {
+      context.handle(
+        _modifiedAtMeta,
+        modifiedAt.isAcceptableOrUnknown(data['modified_at']!, _modifiedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2927,6 +2993,10 @@ class $ConnectorsTable extends Connectors
         DriftSqlType.double,
         data['${effectivePrefix}bend_offset_y'],
       ),
+      modifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}modified_at'],
+      )!,
     );
   }
 
@@ -2945,6 +3015,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
   final String style;
   final double? bendOffsetX;
   final double? bendOffsetY;
+  final DateTime modifiedAt;
   const ConnectorEntity({
     required this.id,
     required this.boardId,
@@ -2954,6 +3025,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
     required this.style,
     this.bendOffsetX,
     this.bendOffsetY,
+    required this.modifiedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2972,6 +3044,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
     if (!nullToAbsent || bendOffsetY != null) {
       map['bend_offset_y'] = Variable<double>(bendOffsetY);
     }
+    map['modified_at'] = Variable<DateTime>(modifiedAt);
     return map;
   }
 
@@ -2991,6 +3064,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
       bendOffsetY: bendOffsetY == null && nullToAbsent
           ? const Value.absent()
           : Value(bendOffsetY),
+      modifiedAt: Value(modifiedAt),
     );
   }
 
@@ -3008,6 +3082,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
       style: serializer.fromJson<String>(json['style']),
       bendOffsetX: serializer.fromJson<double?>(json['bendOffsetX']),
       bendOffsetY: serializer.fromJson<double?>(json['bendOffsetY']),
+      modifiedAt: serializer.fromJson<DateTime>(json['modifiedAt']),
     );
   }
   @override
@@ -3022,6 +3097,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
       'style': serializer.toJson<String>(style),
       'bendOffsetX': serializer.toJson<double?>(bendOffsetX),
       'bendOffsetY': serializer.toJson<double?>(bendOffsetY),
+      'modifiedAt': serializer.toJson<DateTime>(modifiedAt),
     };
   }
 
@@ -3034,6 +3110,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
     String? style,
     Value<double?> bendOffsetX = const Value.absent(),
     Value<double?> bendOffsetY = const Value.absent(),
+    DateTime? modifiedAt,
   }) => ConnectorEntity(
     id: id ?? this.id,
     boardId: boardId ?? this.boardId,
@@ -3043,6 +3120,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
     style: style ?? this.style,
     bendOffsetX: bendOffsetX.present ? bendOffsetX.value : this.bendOffsetX,
     bendOffsetY: bendOffsetY.present ? bendOffsetY.value : this.bendOffsetY,
+    modifiedAt: modifiedAt ?? this.modifiedAt,
   );
   ConnectorEntity copyWithCompanion(ConnectorsCompanion data) {
     return ConnectorEntity(
@@ -3058,6 +3136,9 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
       bendOffsetY: data.bendOffsetY.present
           ? data.bendOffsetY.value
           : this.bendOffsetY,
+      modifiedAt: data.modifiedAt.present
+          ? data.modifiedAt.value
+          : this.modifiedAt,
     );
   }
 
@@ -3071,7 +3152,8 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
           ..write('label: $label, ')
           ..write('style: $style, ')
           ..write('bendOffsetX: $bendOffsetX, ')
-          ..write('bendOffsetY: $bendOffsetY')
+          ..write('bendOffsetY: $bendOffsetY, ')
+          ..write('modifiedAt: $modifiedAt')
           ..write(')'))
         .toString();
   }
@@ -3086,6 +3168,7 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
     style,
     bendOffsetX,
     bendOffsetY,
+    modifiedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -3098,7 +3181,8 @@ class ConnectorEntity extends DataClass implements Insertable<ConnectorEntity> {
           other.label == this.label &&
           other.style == this.style &&
           other.bendOffsetX == this.bendOffsetX &&
-          other.bendOffsetY == this.bendOffsetY);
+          other.bendOffsetY == this.bendOffsetY &&
+          other.modifiedAt == this.modifiedAt);
 }
 
 class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
@@ -3110,6 +3194,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
   final Value<String> style;
   final Value<double?> bendOffsetX;
   final Value<double?> bendOffsetY;
+  final Value<DateTime> modifiedAt;
   final Value<int> rowid;
   const ConnectorsCompanion({
     this.id = const Value.absent(),
@@ -3120,6 +3205,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
     this.style = const Value.absent(),
     this.bendOffsetX = const Value.absent(),
     this.bendOffsetY = const Value.absent(),
+    this.modifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ConnectorsCompanion.insert({
@@ -3131,6 +3217,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
     this.style = const Value.absent(),
     this.bendOffsetX = const Value.absent(),
     this.bendOffsetY = const Value.absent(),
+    this.modifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        boardId = Value(boardId),
@@ -3145,6 +3232,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
     Expression<String>? style,
     Expression<double>? bendOffsetX,
     Expression<double>? bendOffsetY,
+    Expression<DateTime>? modifiedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3156,6 +3244,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
       if (style != null) 'style': style,
       if (bendOffsetX != null) 'bend_offset_x': bendOffsetX,
       if (bendOffsetY != null) 'bend_offset_y': bendOffsetY,
+      if (modifiedAt != null) 'modified_at': modifiedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3169,6 +3258,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
     Value<String>? style,
     Value<double?>? bendOffsetX,
     Value<double?>? bendOffsetY,
+    Value<DateTime>? modifiedAt,
     Value<int>? rowid,
   }) {
     return ConnectorsCompanion(
@@ -3180,6 +3270,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
       style: style ?? this.style,
       bendOffsetX: bendOffsetX ?? this.bendOffsetX,
       bendOffsetY: bendOffsetY ?? this.bendOffsetY,
+      modifiedAt: modifiedAt ?? this.modifiedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3211,6 +3302,9 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
     if (bendOffsetY.present) {
       map['bend_offset_y'] = Variable<double>(bendOffsetY.value);
     }
+    if (modifiedAt.present) {
+      map['modified_at'] = Variable<DateTime>(modifiedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3228,6 +3322,7 @@ class ConnectorsCompanion extends UpdateCompanion<ConnectorEntity> {
           ..write('style: $style, ')
           ..write('bendOffsetX: $bendOffsetX, ')
           ..write('bendOffsetY: $bendOffsetY, ')
+          ..write('modifiedAt: $modifiedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4319,6 +4414,280 @@ class TimetableSlotsCompanion extends UpdateCompanion<TimetableSlotEntity> {
   }
 }
 
+class $SyncTombstonesTable extends SyncTombstones
+    with TableInfo<$SyncTombstonesTable, SyncTombstoneEntity> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncTombstonesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _entityTypeMeta = const VerificationMeta(
+    'entityType',
+  );
+  @override
+  late final GeneratedColumn<String> entityType = GeneratedColumn<String>(
+    'entity_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entityIdMeta = const VerificationMeta(
+    'entityId',
+  );
+  @override
+  late final GeneratedColumn<String> entityId = GeneratedColumn<String>(
+    'entity_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<String> deletedAt = GeneratedColumn<String>(
+    'deleted_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [entityType, entityId, deletedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_tombstones';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncTombstoneEntity> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('entity_type')) {
+      context.handle(
+        _entityTypeMeta,
+        entityType.isAcceptableOrUnknown(data['entity_type']!, _entityTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityTypeMeta);
+    }
+    if (data.containsKey('entity_id')) {
+      context.handle(
+        _entityIdMeta,
+        entityId.isAcceptableOrUnknown(data['entity_id']!, _entityIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityIdMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deletedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {entityType, entityId};
+  @override
+  SyncTombstoneEntity map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncTombstoneEntity(
+      entityType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_type'],
+      )!,
+      entityId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity_id'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deleted_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncTombstonesTable createAlias(String alias) {
+    return $SyncTombstonesTable(attachedDatabase, alias);
+  }
+}
+
+class SyncTombstoneEntity extends DataClass
+    implements Insertable<SyncTombstoneEntity> {
+  final String entityType;
+  final String entityId;
+
+  /// ISO-8601 UTC timestamp of deletion.
+  final String deletedAt;
+  const SyncTombstoneEntity({
+    required this.entityType,
+    required this.entityId,
+    required this.deletedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['entity_type'] = Variable<String>(entityType);
+    map['entity_id'] = Variable<String>(entityId);
+    map['deleted_at'] = Variable<String>(deletedAt);
+    return map;
+  }
+
+  SyncTombstonesCompanion toCompanion(bool nullToAbsent) {
+    return SyncTombstonesCompanion(
+      entityType: Value(entityType),
+      entityId: Value(entityId),
+      deletedAt: Value(deletedAt),
+    );
+  }
+
+  factory SyncTombstoneEntity.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncTombstoneEntity(
+      entityType: serializer.fromJson<String>(json['entityType']),
+      entityId: serializer.fromJson<String>(json['entityId']),
+      deletedAt: serializer.fromJson<String>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'entityType': serializer.toJson<String>(entityType),
+      'entityId': serializer.toJson<String>(entityId),
+      'deletedAt': serializer.toJson<String>(deletedAt),
+    };
+  }
+
+  SyncTombstoneEntity copyWith({
+    String? entityType,
+    String? entityId,
+    String? deletedAt,
+  }) => SyncTombstoneEntity(
+    entityType: entityType ?? this.entityType,
+    entityId: entityId ?? this.entityId,
+    deletedAt: deletedAt ?? this.deletedAt,
+  );
+  SyncTombstoneEntity copyWithCompanion(SyncTombstonesCompanion data) {
+    return SyncTombstoneEntity(
+      entityType: data.entityType.present
+          ? data.entityType.value
+          : this.entityType,
+      entityId: data.entityId.present ? data.entityId.value : this.entityId,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncTombstoneEntity(')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(entityType, entityId, deletedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncTombstoneEntity &&
+          other.entityType == this.entityType &&
+          other.entityId == this.entityId &&
+          other.deletedAt == this.deletedAt);
+}
+
+class SyncTombstonesCompanion extends UpdateCompanion<SyncTombstoneEntity> {
+  final Value<String> entityType;
+  final Value<String> entityId;
+  final Value<String> deletedAt;
+  final Value<int> rowid;
+  const SyncTombstonesCompanion({
+    this.entityType = const Value.absent(),
+    this.entityId = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncTombstonesCompanion.insert({
+    required String entityType,
+    required String entityId,
+    required String deletedAt,
+    this.rowid = const Value.absent(),
+  }) : entityType = Value(entityType),
+       entityId = Value(entityId),
+       deletedAt = Value(deletedAt);
+  static Insertable<SyncTombstoneEntity> custom({
+    Expression<String>? entityType,
+    Expression<String>? entityId,
+    Expression<String>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (entityType != null) 'entity_type': entityType,
+      if (entityId != null) 'entity_id': entityId,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncTombstonesCompanion copyWith({
+    Value<String>? entityType,
+    Value<String>? entityId,
+    Value<String>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return SyncTombstonesCompanion(
+      entityType: entityType ?? this.entityType,
+      entityId: entityId ?? this.entityId,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (entityType.present) {
+      map['entity_type'] = Variable<String>(entityType.value);
+    }
+    if (entityId.present) {
+      map['entity_id'] = Variable<String>(entityId.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<String>(deletedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncTombstonesCompanion(')
+          ..write('entityType: $entityType, ')
+          ..write('entityId: $entityId, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4331,6 +4700,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ConnectorsTable connectors = $ConnectorsTable(this);
   late final $AttachmentsTable attachments = $AttachmentsTable(this);
   late final $TimetableSlotsTable timetableSlots = $TimetableSlotsTable(this);
+  late final $SyncTombstonesTable syncTombstones = $SyncTombstonesTable(this);
   late final BoardDao boardDao = BoardDao(this as AppDatabase);
   late final PinDao pinDao = PinDao(this as AppDatabase);
   late final TaskDao taskDao = TaskDao(this as AppDatabase);
@@ -4348,6 +4718,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     connectors,
     attachments,
     timetableSlots,
+    syncTombstones,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5140,6 +5511,7 @@ typedef $$PinsTableCreateCompanionBuilder =
       Value<String?> parentFrameId,
       Value<String?> linkedBoardId,
       Value<String?> tags,
+      Value<String?> folder,
       Value<bool> isLocked,
       Value<DateTime?> entryDate,
       Value<DateTime> createdAt,
@@ -5162,6 +5534,7 @@ typedef $$PinsTableUpdateCompanionBuilder =
       Value<String?> parentFrameId,
       Value<String?> linkedBoardId,
       Value<String?> tags,
+      Value<String?> folder,
       Value<bool> isLocked,
       Value<DateTime?> entryDate,
       Value<DateTime> createdAt,
@@ -5303,6 +5676,11 @@ class $$PinsTableFilterComposer extends Composer<_$AppDatabase, $PinsTable> {
 
   ColumnFilters<String> get tags => $composableBuilder(
     column: $table.tags,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get folder => $composableBuilder(
+    column: $table.folder,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5484,6 +5862,11 @@ class $$PinsTableOrderingComposer extends Composer<_$AppDatabase, $PinsTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get folder => $composableBuilder(
+    column: $table.folder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isLocked => $composableBuilder(
     column: $table.isLocked,
     builder: (column) => ColumnOrderings(column),
@@ -5615,6 +5998,9 @@ class $$PinsTableAnnotationComposer
 
   GeneratedColumn<String> get tags =>
       $composableBuilder(column: $table.tags, builder: (column) => column);
+
+  GeneratedColumn<String> get folder =>
+      $composableBuilder(column: $table.folder, builder: (column) => column);
 
   GeneratedColumn<bool> get isLocked =>
       $composableBuilder(column: $table.isLocked, builder: (column) => column);
@@ -5772,6 +6158,7 @@ class $$PinsTableTableManager
                 Value<String?> parentFrameId = const Value.absent(),
                 Value<String?> linkedBoardId = const Value.absent(),
                 Value<String?> tags = const Value.absent(),
+                Value<String?> folder = const Value.absent(),
                 Value<bool> isLocked = const Value.absent(),
                 Value<DateTime?> entryDate = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -5792,6 +6179,7 @@ class $$PinsTableTableManager
                 parentFrameId: parentFrameId,
                 linkedBoardId: linkedBoardId,
                 tags: tags,
+                folder: folder,
                 isLocked: isLocked,
                 entryDate: entryDate,
                 createdAt: createdAt,
@@ -5814,6 +6202,7 @@ class $$PinsTableTableManager
                 Value<String?> parentFrameId = const Value.absent(),
                 Value<String?> linkedBoardId = const Value.absent(),
                 Value<String?> tags = const Value.absent(),
+                Value<String?> folder = const Value.absent(),
                 Value<bool> isLocked = const Value.absent(),
                 Value<DateTime?> entryDate = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -5834,6 +6223,7 @@ class $$PinsTableTableManager
                 parentFrameId: parentFrameId,
                 linkedBoardId: linkedBoardId,
                 tags: tags,
+                folder: folder,
                 isLocked: isLocked,
                 entryDate: entryDate,
                 createdAt: createdAt,
@@ -7143,6 +7533,7 @@ typedef $$ConnectorsTableCreateCompanionBuilder =
       Value<String> style,
       Value<double?> bendOffsetX,
       Value<double?> bendOffsetY,
+      Value<DateTime> modifiedAt,
       Value<int> rowid,
     });
 typedef $$ConnectorsTableUpdateCompanionBuilder =
@@ -7155,6 +7546,7 @@ typedef $$ConnectorsTableUpdateCompanionBuilder =
       Value<String> style,
       Value<double?> bendOffsetX,
       Value<double?> bendOffsetY,
+      Value<DateTime> modifiedAt,
       Value<int> rowid,
     });
 
@@ -7245,6 +7637,11 @@ class $$ConnectorsTableFilterComposer
 
   ColumnFilters<double> get bendOffsetY => $composableBuilder(
     column: $table.bendOffsetY,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get modifiedAt => $composableBuilder(
+    column: $table.modifiedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7352,6 +7749,11 @@ class $$ConnectorsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get modifiedAt => $composableBuilder(
+    column: $table.modifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BoardsTableOrderingComposer get boardId {
     final $$BoardsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7447,6 +7849,11 @@ class $$ConnectorsTableAnnotationComposer
 
   GeneratedColumn<double> get bendOffsetY => $composableBuilder(
     column: $table.bendOffsetY,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get modifiedAt => $composableBuilder(
+    column: $table.modifiedAt,
     builder: (column) => column,
   );
 
@@ -7556,6 +7963,7 @@ class $$ConnectorsTableTableManager
                 Value<String> style = const Value.absent(),
                 Value<double?> bendOffsetX = const Value.absent(),
                 Value<double?> bendOffsetY = const Value.absent(),
+                Value<DateTime> modifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ConnectorsCompanion(
                 id: id,
@@ -7566,6 +7974,7 @@ class $$ConnectorsTableTableManager
                 style: style,
                 bendOffsetX: bendOffsetX,
                 bendOffsetY: bendOffsetY,
+                modifiedAt: modifiedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7578,6 +7987,7 @@ class $$ConnectorsTableTableManager
                 Value<String> style = const Value.absent(),
                 Value<double?> bendOffsetX = const Value.absent(),
                 Value<double?> bendOffsetY = const Value.absent(),
+                Value<DateTime> modifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ConnectorsCompanion.insert(
                 id: id,
@@ -7588,6 +7998,7 @@ class $$ConnectorsTableTableManager
                 style: style,
                 bendOffsetX: bendOffsetX,
                 bendOffsetY: bendOffsetY,
+                modifiedAt: modifiedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -8470,6 +8881,180 @@ typedef $$TimetableSlotsTableProcessedTableManager =
       TimetableSlotEntity,
       PrefetchHooks Function({bool boardId})
     >;
+typedef $$SyncTombstonesTableCreateCompanionBuilder =
+    SyncTombstonesCompanion Function({
+      required String entityType,
+      required String entityId,
+      required String deletedAt,
+      Value<int> rowid,
+    });
+typedef $$SyncTombstonesTableUpdateCompanionBuilder =
+    SyncTombstonesCompanion Function({
+      Value<String> entityType,
+      Value<String> entityId,
+      Value<String> deletedAt,
+      Value<int> rowid,
+    });
+
+class $$SyncTombstonesTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncTombstonesTable> {
+  $$SyncTombstonesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncTombstonesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncTombstonesTable> {
+  $$SyncTombstonesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entityId => $composableBuilder(
+    column: $table.entityId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncTombstonesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncTombstonesTable> {
+  $$SyncTombstonesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get entityType => $composableBuilder(
+    column: $table.entityType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entityId =>
+      $composableBuilder(column: $table.entityId, builder: (column) => column);
+
+  GeneratedColumn<String> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+}
+
+class $$SyncTombstonesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncTombstonesTable,
+          SyncTombstoneEntity,
+          $$SyncTombstonesTableFilterComposer,
+          $$SyncTombstonesTableOrderingComposer,
+          $$SyncTombstonesTableAnnotationComposer,
+          $$SyncTombstonesTableCreateCompanionBuilder,
+          $$SyncTombstonesTableUpdateCompanionBuilder,
+          (
+            SyncTombstoneEntity,
+            BaseReferences<
+              _$AppDatabase,
+              $SyncTombstonesTable,
+              SyncTombstoneEntity
+            >,
+          ),
+          SyncTombstoneEntity,
+          PrefetchHooks Function()
+        > {
+  $$SyncTombstonesTableTableManager(
+    _$AppDatabase db,
+    $SyncTombstonesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncTombstonesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncTombstonesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncTombstonesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> entityType = const Value.absent(),
+                Value<String> entityId = const Value.absent(),
+                Value<String> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncTombstonesCompanion(
+                entityType: entityType,
+                entityId: entityId,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String entityType,
+                required String entityId,
+                required String deletedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SyncTombstonesCompanion.insert(
+                entityType: entityType,
+                entityId: entityId,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncTombstonesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncTombstonesTable,
+      SyncTombstoneEntity,
+      $$SyncTombstonesTableFilterComposer,
+      $$SyncTombstonesTableOrderingComposer,
+      $$SyncTombstonesTableAnnotationComposer,
+      $$SyncTombstonesTableCreateCompanionBuilder,
+      $$SyncTombstonesTableUpdateCompanionBuilder,
+      (
+        SyncTombstoneEntity,
+        BaseReferences<
+          _$AppDatabase,
+          $SyncTombstonesTable,
+          SyncTombstoneEntity
+        >,
+      ),
+      SyncTombstoneEntity,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8487,4 +9072,6 @@ class $AppDatabaseManager {
       $$AttachmentsTableTableManager(_db, _db.attachments);
   $$TimetableSlotsTableTableManager get timetableSlots =>
       $$TimetableSlotsTableTableManager(_db, _db.timetableSlots);
+  $$SyncTombstonesTableTableManager get syncTombstones =>
+      $$SyncTombstonesTableTableManager(_db, _db.syncTombstones);
 }

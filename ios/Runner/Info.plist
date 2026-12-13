@@ -86,6 +86,8 @@
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
+		<key>GIDClientID</key>
+		<string>677720985236-qj04d8514bj8m9pkr1l9qqaeduaev0ke.apps.googleusercontent.com</string>
 		<key>CFBundleURLTypes</key>
 		<array>
 			<dict>
@@ -96,6 +98,14 @@
 				<key>CFBundleURLSchemes</key>
 				<array>
 					<string>epicordia</string>
+				</array>
+			</dict>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>com.googleusercontent.apps.677720985236-qj04d8514bj8m9pkr1l9qqaeduaev0ke</string>
 				</array>
 			</dict>
 		</array>

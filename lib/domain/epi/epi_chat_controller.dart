@@ -469,7 +469,7 @@ class EpiChatNotifier extends Notifier<EpiChatState> {
           // Clear text for next turn so synthesized final answer streams cleanly
           accumulatedText = '';
           _updateMessageText(assistantMsgId, '', isStreaming: true);
-          state = state.copyWith(statusText: 'Epi is processing results...');
+          state = state.copyWith(statusText: 'Epi is confirming whether actions worked...');
 
           continue; // Proceed to next turn with tool results!
         }
@@ -678,6 +678,8 @@ class EpiChatNotifier extends Notifier<EpiChatState> {
         return 'Updating schedule';
       case 'delete_schedule_slot':
         return 'Removing schedule slot';
+      case 'clear_schedule_slots':
+        return 'Clearing schedule slots';
       case 'query_schedule':
         return 'Checking schedule';
       case 'update_about_me':

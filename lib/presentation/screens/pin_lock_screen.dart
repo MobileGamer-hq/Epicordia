@@ -13,11 +13,13 @@ enum PinLockMode {
 class PinLockScreen extends ConsumerStatefulWidget {
   final PinLockMode mode;
   final VoidCallback? onUnlocked;
+  final bool enableAppLockOnCreate;
 
   const PinLockScreen({
     super.key,
     this.mode = PinLockMode.unlock,
     this.onUnlocked,
+    this.enableAppLockOnCreate = true,
   });
 
   static Future<bool?> showVerify(BuildContext context) {
@@ -29,12 +31,15 @@ class PinLockScreen extends ConsumerStatefulWidget {
     );
   }
 
-  static Future<bool?> showCreate(BuildContext context) {
+  static Future<bool?> showCreate(BuildContext context, {bool enableAppLock = true}) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => const PinLockScreen(mode: PinLockMode.create),
+      builder: (ctx) => PinLockScreen(
+        mode: PinLockMode.create,
+        enableAppLockOnCreate: enableAppLock,
+      ),
     );
   }
 
@@ -149,7 +154,11 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> with SingleTicker
           });
         } else {
           if (_enteredPin == _firstPinAttempt) {
-            await notifier.setPinAndEnable(_enteredPin);
+            if (widget.enableAppLockOnCreate) {
+              await notifier.setPinAndEnable(_enteredPin);
+            } else {
+              await notifier.setPinOnly(_enteredPin);
+            }
             if (mounted) Navigator.pop(context, true);
           } else {
             _triggerError('PINs do not match. Start over.');

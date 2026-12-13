@@ -59,11 +59,12 @@ class InteractiveNoteCard extends ConsumerWidget {
       final appLock = ref.read(appLockProvider);
       bool? verified;
       if (!appLock.hasPin) {
-        verified = await PinLockScreen.showCreate(context);
+        verified = await PinLockScreen.showCreate(context, enableAppLock: false);
       } else {
         verified = await PinLockScreen.showVerify(context);
       }
       if (verified == true && context.mounted) {
+        ref.read(unlockedNoteIdsProvider.notifier).markUnlocked(note.id);
         if (onTap != null) {
           onTap!();
         } else {
@@ -75,6 +76,36 @@ class InteractiveNoteCard extends ConsumerWidget {
         onTap!();
       } else {
         context.push('/note/${note.id}');
+      }
+    }
+  }
+
+  Future<void> _toggleIndividualLock(BuildContext context, WidgetRef ref) async {
+    final appLock = ref.read(appLockProvider);
+    if (!note.isLocked) {
+      // Locking this specific note: ensure a PIN exists (without forcing full app lock)
+      if (!appLock.hasPin) {
+        final created = await PinLockScreen.showCreate(context, enableAppLock: false);
+        if (created != true) return;
+      }
+      await ref.read(pinRepositoryProvider).updatePin(
+            note.copyWith(isLocked: true, modifiedAt: DateTime.now()),
+          );
+      ref.read(unlockedNoteIdsProvider.notifier).lockNote(note.id);
+      if (context.mounted) {
+        FeedbackService.showSuccess('Note locked', context: context);
+      }
+    } else {
+      // Unlocking this specific note: verify PIN first
+      if (appLock.hasPin) {
+        final verified = await PinLockScreen.showVerify(context);
+        if (verified != true) return;
+      }
+      await ref.read(pinRepositoryProvider).updatePin(
+            note.copyWith(isLocked: false, modifiedAt: DateTime.now()),
+          );
+      if (context.mounted) {
+        FeedbackService.showSuccess('Note unlocked', context: context);
       }
     }
   }
@@ -327,10 +358,70 @@ class InteractiveNoteCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Icon(
-                  Icons.more_horiz,
-                  size: 16,
-                  color: textTertiary,
+                PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  iconSize: 16,
+                  tooltip: 'Note Actions',
+                  icon: Icon(
+                    Icons.more_horiz,
+                    size: 16,
+                    color: textTertiary,
+                  ),
+                  onSelected: (value) async {
+                    if (value == 'lock') {
+                      await _toggleIndividualLock(context, ref);
+                    } else if (value == 'pin') {
+                      ItemInteractionDialogs.showPinToBoardModal(
+                        context: context,
+                        ref: ref,
+                        note: note,
+                      );
+                    } else if (value == 'delete') {
+                      await ref.read(pinRepositoryProvider).deletePin(note.id);
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    PopupMenuItem(
+                      value: 'lock',
+                      child: Row(
+                        children: [
+                          Icon(
+                            note.isLocked ? Icons.lock_open_outlined : Icons.lock_outline,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            note.isLocked ? 'Unlock Note' : 'Lock Note',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'pin',
+                      child: Row(
+                        children: [
+                          Icon(Icons.push_pin_outlined, size: 16),
+                          SizedBox(width: 8),
+                          Text('Pin to Board', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline, size: 16, color: EpicordiaColors.errorLight),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Delete',
+                            style: TextStyle(fontSize: 13, color: EpicordiaColors.errorLight),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -100,6 +100,19 @@ class AppLockNotifier extends Notifier<AppLockState> with WidgetsBindingObserver
     return true;
   }
 
+  /// Sets a PIN for locking individual notes without forcing full-app lock.
+  Future<bool> setPinOnly(String newPin) async {
+    final prefs = await SharedPreferences.getInstance();
+    final hash = _hashPin(newPin);
+    await prefs.setString(_keyPinHash, hash);
+
+    _savedPinHash = hash;
+    state = state.copyWith(
+      hasPin: true,
+    );
+    return true;
+  }
+
   Future<bool> changePin(String oldPin, String newPin) async {
     if (!verifyPin(oldPin)) return false;
 
@@ -146,3 +159,25 @@ class AppLockNotifier extends Notifier<AppLockState> with WidgetsBindingObserver
 }
 
 final appLockProvider = NotifierProvider<AppLockNotifier, AppLockState>(AppLockNotifier.new);
+
+/// Tracks individual locked note IDs that have been verified with PIN during the current session.
+class UnlockedNoteIdsNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => <String>{};
+
+  void markUnlocked(String noteId) {
+    state = {...state, noteId};
+  }
+
+  void lockNote(String noteId) {
+    final next = Set<String>.from(state)..remove(noteId);
+    state = next;
+  }
+
+  void lockAll() {
+    state = <String>{};
+  }
+}
+
+final unlockedNoteIdsProvider =
+    NotifierProvider<UnlockedNoteIdsNotifier, Set<String>>(UnlockedNoteIdsNotifier.new);
