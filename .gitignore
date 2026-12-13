@@ -50,3 +50,6 @@ android/app/*.jks
 android/app/*.keystore
 KEYSTORE_CREDENTIALS.txt
 
+# Google OAuth local build defines — NEVER commit to source control
+oauth_defines.json
+
