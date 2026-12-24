@@ -15,6 +15,7 @@ import '../../../data/repository/pin_repository.dart';
 import '../../../data/repository/board_repository.dart';
 import '../../../data/providers.dart';
 import '../../../domain/models/task_subitem.dart';
+import '../../../domain/services/notification_service.dart';
 import '../edit_timetable_slot_dialog.dart';
 import 'link_preview_dialog.dart';
 import 'custom_circular_checkbox.dart';
@@ -938,6 +939,10 @@ class ItemInteractionDialogs {
                                 final confirm = await _showDeleteConfirmDialog(rootNavigatorKey.currentContext ?? context, 'Schedule event');
                                 if (confirm == true) {
                                   await ref.read(timetableDaoProvider).deleteSlot(slot.id);
+                                  await NotificationService().cancelTimetableSlotNotification(
+                                    slot.id,
+                                    title: slot.title,
+                                  );
                                   FeedbackService.showSuccess('Schedule event deleted');
                                 }
                               },

@@ -216,7 +216,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1100),
+            constraints: BoxConstraints(maxWidth: _activeViewIndex == 1 ? 1440 : 1100),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

@@ -15,6 +15,7 @@ class EpicordiaFolderArtwork extends StatelessWidget {
   final int subfolderCount;
   final bool isOpen;
   final bool hasLockedNotes;
+  final bool isSynced;
   final Color? accentColor;
   final double width;
   final double height;
@@ -25,6 +26,7 @@ class EpicordiaFolderArtwork extends StatelessWidget {
     this.subfolderCount = 0,
     this.isOpen = false,
     this.hasLockedNotes = false,
+    this.isSynced = false,
     this.accentColor,
     this.width = 118,
     this.height = 104,
@@ -50,6 +52,7 @@ class EpicordiaFolderArtwork extends StatelessWidget {
               subfolderCount: subfolderCount,
               openProgress: openProgress,
               hasLockedNotes: hasLockedNotes,
+              isSynced: isSynced,
               isDark: isDark,
               accentColor: primary,
             ),
@@ -60,11 +63,81 @@ class EpicordiaFolderArtwork extends StatelessWidget {
   }
 }
 
+/// Crisp, lightweight 3-color Google Drive triangle icon for synced folders.
+class GoogleDriveMiniIcon extends StatelessWidget {
+  final double size;
+
+  const GoogleDriveMiniIcon({super.key, this.size = 14});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _GoogleDriveMiniPainter(),
+      ),
+    );
+  }
+}
+
+class _GoogleDriveMiniPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    _paintGoogleDriveLogo(
+      canvas,
+      Offset(size.width / 2, size.height / 2),
+      math.min(size.width, size.height),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GoogleDriveMiniPainter oldDelegate) => false;
+}
+
+/// Draws a clean 3-bar Google Drive triangle centered at [center] with diameter [s].
+void _paintGoogleDriveLogo(Canvas canvas, Offset center, double s) {
+  final r = s * 0.46;
+  final top = Offset(center.dx, center.dy - r * 0.88);
+  final bl = Offset(center.dx - r * 0.92, center.dy + r * 0.72);
+  final br = Offset(center.dx + r * 0.92, center.dy + r * 0.72);
+  final strokeW = math.max(1.8, s * 0.22);
+
+  // Left edge (Green)
+  canvas.drawLine(
+    top,
+    bl,
+    Paint()
+      ..color = const Color(0xFF0F9D58)
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round,
+  );
+  // Right edge (Yellow)
+  canvas.drawLine(
+    top,
+    br,
+    Paint()
+      ..color = const Color(0xFFF4B400)
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round,
+  );
+  // Bottom edge (Blue)
+  canvas.drawLine(
+    bl,
+    br,
+    Paint()
+      ..color = const Color(0xFF4285F4)
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round,
+  );
+}
+
 class _FolderArtworkPainter extends CustomPainter {
   final int noteCount;
   final int subfolderCount;
   final double openProgress;
   final bool hasLockedNotes;
+  final bool isSynced;
   final bool isDark;
   final Color accentColor;
 
@@ -73,6 +146,7 @@ class _FolderArtworkPainter extends CustomPainter {
     required this.subfolderCount,
     required this.openProgress,
     required this.hasLockedNotes,
+    required this.isSynced,
     required this.isDark,
     required this.accentColor,
   });
@@ -441,6 +515,32 @@ class _FolderArtworkPainter extends CustomPainter {
       );
     }
 
+    // Google Drive badge on bottom-right if this folder is synced with Google Drive
+    if (isSynced) {
+      final driveCx = hasLockedNotes ? w * 0.68 : w * 0.82;
+      final driveCy = h * 0.73;
+      final pillRadius = math.max(9.0, w * 0.088);
+
+      // Soft circular backing pill so the 3-color Google Drive emblem pops cleanly
+      canvas.drawCircle(
+        Offset(driveCx, driveCy),
+        pillRadius,
+        Paint()
+          ..color = isDark
+              ? const Color(0xFF1E222D)
+              : Colors.white.withValues(alpha: 0.94),
+      );
+      canvas.drawCircle(
+        Offset(driveCx, driveCy),
+        pillRadius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9
+          ..color = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.14),
+      );
+      _paintGoogleDriveLogo(canvas, Offset(driveCx, driveCy), pillRadius * 1.18);
+    }
+
     // Subtle lock emblem on bottom-right if folder contains locked notes
     if (hasLockedNotes) {
       final lockCx = w * 0.84;
@@ -474,6 +574,7 @@ class _FolderArtworkPainter extends CustomPainter {
         oldDelegate.subfolderCount != subfolderCount ||
         oldDelegate.openProgress != openProgress ||
         oldDelegate.hasLockedNotes != hasLockedNotes ||
+        oldDelegate.isSynced != isSynced ||
         oldDelegate.isDark != isDark ||
         oldDelegate.accentColor != accentColor;
   }

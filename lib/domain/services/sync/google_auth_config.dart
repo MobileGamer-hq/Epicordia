@@ -22,37 +22,41 @@ class GoogleAuthConfig {
     'https://www.googleapis.com/auth/userinfo.email',
   ];
 
-  /// Desktop OAuth Client ID (Google Cloud Console -> Credentials -> Desktop app).
-  /// Pass via `--dart-define=GOOGLE_DESKTOP_CLIENT_ID=...` at build/run time.
+  /// Desktop OAuth Client ID (public, non-secret).
+  /// Can be overridden via `--dart-define=GOOGLE_DESKTOP_CLIENT_ID=...`.
   static const String desktopClientId = String.fromEnvironment(
     'GOOGLE_DESKTOP_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '677720985236-vms9u43th4uv834d4psa1jfo18lf9o3v.apps.googleusercontent.com',
   );
 
   /// Desktop OAuth Client Secret (Google Cloud Console -> Credentials -> Desktop app).
-  /// Pass via `--dart-define=GOOGLE_DESKTOP_CLIENT_SECRET=...` at build/run time.
+  /// Pass via `--dart-define=GOOGLE_DESKTOP_CLIENT_SECRET=...` or `--dart-define-from-file=oauth_defines.json`.
+  /// In local desktop dev runs, [GoogleAuthService] also auto-loads `oauth_defines.json` if present.
   static const String desktopClientSecret = String.fromEnvironment(
     'GOOGLE_DESKTOP_CLIENT_SECRET',
     defaultValue: '',
   );
 
-  /// Optional Web OAuth Client ID (for Flutter Web).
+  /// Web OAuth Client ID (public, non-secret).
   static const String webClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '677720985236-l7a72psclgou9d9j1k7h36eolmf63pou.apps.googleusercontent.com',
   );
 
-  /// iOS / macOS OAuth Client ID (also configured in Info.plist).
-  /// Pass via `--dart-define=GOOGLE_IOS_CLIENT_ID=...` at build/run time.
+  /// iOS / macOS OAuth Client ID (public, non-secret; also configured in Info.plist).
   static const String iosClientId = String.fromEnvironment(
     'GOOGLE_IOS_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '677720985236-qj04d8514bj8m9pkr1l9qqaeduaev0ke.apps.googleusercontent.com',
   );
 
-  /// Optional Android Server Client ID (Web client ID in the same GCP project).
+  /// Android Server Client ID (Web client ID in the same GCP project; required by google_sign_in v7 on Android).
   static const String serverClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '677720985236-l7a72psclgou9d9j1k7h36eolmf63pou.apps.googleusercontent.com',
   );
 
   static bool get hasDesktopCredentials =>

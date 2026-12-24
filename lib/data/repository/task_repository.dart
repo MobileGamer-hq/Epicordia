@@ -79,7 +79,7 @@ class TaskRepository {
     await ref.read(taskDaoProvider).insertTask(task);
     if (task.dueDate.present && task.dueDate.value != null) {
       await _notificationService.scheduleTaskRemindersAndAlarm(
-        baseId: task.id.value.hashCode,
+        baseId: task.id.value,
         title: task.title.value,
         body: task.notes.present ? task.notes.value : null,
         scheduledDate: task.dueDate.value!,
@@ -91,22 +91,22 @@ class TaskRepository {
     final taskToUpdate = task.copyWith(modifiedAt: DateTime.now());
     await ref.read(taskDaoProvider).updateTask(taskToUpdate);
     if (task.status.toLowerCase() == 'done') {
-      await _notificationService.cancelTaskRemindersAndAlarm(task.id.hashCode);
+      await _notificationService.cancelTaskRemindersAndAlarm(task.id);
     } else if (task.dueDate != null) {
       await _notificationService.scheduleTaskRemindersAndAlarm(
-        baseId: task.id.hashCode,
+        baseId: task.id,
         title: task.title,
         body: task.notes,
         scheduledDate: task.dueDate!,
       );
     } else {
-      await _notificationService.cancelTaskRemindersAndAlarm(task.id.hashCode);
+      await _notificationService.cancelTaskRemindersAndAlarm(task.id);
     }
   }
 
   Future<void> deleteTask(String id) async {
     await ref.read(taskDaoProvider).deleteTask(id);
-    await _notificationService.cancelTaskRemindersAndAlarm(id.hashCode);
+    await _notificationService.cancelTaskRemindersAndAlarm(id);
   }
 
   /// Automatically deletes completed non-recurring tasks that are older than the configured retention period.
@@ -122,7 +122,7 @@ class TaskRepository {
     final deletedIds = await ref.read(taskDaoProvider).deleteCompletedTasksOlderThan(cutoff);
 
     for (final id in deletedIds) {
-      await _notificationService.cancelTaskRemindersAndAlarm(id.hashCode);
+      await _notificationService.cancelTaskRemindersAndAlarm(id);
     }
 
     return deletedIds.length;

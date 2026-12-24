@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:drift/drift.dart' show TableUpdate;
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,6 +35,9 @@ class CloudSyncState {
   final bool autoSyncEnabled;
   final bool e2eeEnabled;
   final SyncSelection selection;
+  final String deviceName;
+  /// Folder names created for remote synced devices (e.g. "Somto-PC", "Android").
+  final Set<String> syncedDeviceFolders;
   final DateTime? lastSyncedAt;
   final int? lastBackupSizeBytes;
   final int lastConflictCount;
@@ -46,6 +51,8 @@ class CloudSyncState {
     this.autoSyncEnabled = true,
     this.e2eeEnabled = false,
     this.selection = const SyncSelection(),
+    this.deviceName = 'This Device',
+    this.syncedDeviceFolders = const <String>{},
     this.lastSyncedAt,
     this.lastBackupSizeBytes,
     this.lastConflictCount = 0,
@@ -61,6 +68,8 @@ class CloudSyncState {
     bool? autoSyncEnabled,
     bool? e2eeEnabled,
     SyncSelection? selection,
+    String? deviceName,
+    Set<String>? syncedDeviceFolders,
     DateTime? lastSyncedAt,
     bool clearLastSyncedAt = false,
     int? lastBackupSizeBytes,
@@ -77,6 +86,8 @@ class CloudSyncState {
       autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
       e2eeEnabled: e2eeEnabled ?? this.e2eeEnabled,
       selection: selection ?? this.selection,
+      deviceName: deviceName ?? this.deviceName,
+      syncedDeviceFolders: syncedDeviceFolders ?? this.syncedDeviceFolders,
       lastSyncedAt:
           clearLastSyncedAt ? null : (lastSyncedAt ?? this.lastSyncedAt),
       lastBackupSizeBytes: clearLastBackupSizeBytes
@@ -97,6 +108,9 @@ final cloudSyncProvider =
 
 class CloudSyncNotifier extends Notifier<CloudSyncState> {
   static const _deviceIdKey = 'epicordia_sync_device_id';
+  static const _deviceNameKey = 'epicordia_sync_device_name';
+  static const _syncedFoldersKey = 'epicordia_sync_device_folders_v1';
+  static const _noteOriginsKey = 'epicordia_sync_note_origins_v1';
   static const _autoSyncKey = 'epicordia_sync_auto_enabled';
   static const _lastSyncedKey = 'epicordia_sync_last_synced_at';
   static const _lastSizeKey = 'epicordia_sync_last_size_bytes';
@@ -112,6 +126,7 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
   bool _isSyncingInternally = false;
   bool _didInitialize = false;
   String _deviceId = '';
+  Map<String, Map<String, String>> _knownNoteOrigins = {};
 
   @override
   CloudSyncState build() {
@@ -145,6 +160,26 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
       }
       _deviceId = deviceId;
 
+      var deviceName = prefs.getString(_deviceNameKey);
+      if (deviceName == null || deviceName.trim().isEmpty) {
+        deviceName = _detectDefaultDeviceName();
+        await prefs.setString(_deviceNameKey, deviceName);
+      }
+
+      final syncedFoldersList = prefs.getStringList(_syncedFoldersKey) ?? const [];
+      final originsRaw = prefs.getString(_noteOriginsKey);
+      if (originsRaw != null && originsRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(originsRaw) as Map<String, dynamic>;
+          _knownNoteOrigins = decoded.map(
+            (k, v) => MapEntry(
+              k,
+              Map<String, String>.from(v as Map),
+            ),
+          );
+        } catch (_) {}
+      }
+
       final autoSync = prefs.getBool(_autoSyncKey) ?? true;
       final e2ee = prefs.getBool(_e2eeEnabledKey) ?? false;
       final selectionRaw = prefs.getString(_selectionKey);
@@ -168,6 +203,8 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
         autoSyncEnabled: autoSync,
         e2eeEnabled: e2ee,
         selection: selection,
+        deviceName: deviceName,
+        syncedDeviceFolders: Set<String>.from(syncedFoldersList),
         lastSyncedAt: lastSyncedAt,
         lastBackupSizeBytes: lastSize,
         clearError: true,
@@ -276,12 +313,22 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
       final engine = _buildEngine();
       final result = await engine.sync(
         deviceId: _deviceId.isEmpty ? const Uuid().v4() : _deviceId,
+        deviceName: state.deviceName,
         lastSyncedAt: state.lastSyncedAt,
         passphrase: passphrase,
         selection: state.selection,
+        knownNoteOrigins: _knownNoteOrigins,
       );
 
       final updatedSelection = result.updatedSelection ?? state.selection;
+      final updatedDeviceFolders = <String>{
+        ...state.syncedDeviceFolders,
+        ...result.remoteDeviceFolders,
+      };
+      if (result.noteOrigins.isNotEmpty) {
+        _knownNoteOrigins = result.noteOrigins;
+      }
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         _lastSyncedKey,
@@ -290,10 +337,16 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
       await prefs.setInt(_lastSizeKey, result.uploadedBytes);
       await prefs.setBool(_e2eeEnabledKey, result.isEncrypted);
       await prefs.setString(_selectionKey, updatedSelection.toJsonString());
+      await prefs.setStringList(
+        _syncedFoldersKey,
+        updatedDeviceFolders.toList(),
+      );
+      await prefs.setString(_noteOriginsKey, jsonEncode(_knownNoteOrigins));
 
       state = state.copyWith(
         status: CloudSyncStatus.synced,
         selection: updatedSelection,
+        syncedDeviceFolders: updatedDeviceFolders,
         lastSyncedAt: result.syncedAt,
         lastBackupSizeBytes: result.uploadedBytes,
         lastConflictCount: result.conflictCopiesCreated,
@@ -400,6 +453,36 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_selectionKey, selection.toJsonString());
     state = state.copyWith(selection: selection);
+  }
+
+  /// Updates the friendly name for this device (used as its folder name on other devices).
+  Future<void> setDeviceName(String newName) async {
+    final cleaned = newName.trim().replaceAll('/', '-').replaceAll('\\', '-');
+    if (cleaned.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_deviceNameKey, cleaned);
+    state = state.copyWith(deviceName: cleaned);
+  }
+
+  String _detectDefaultDeviceName() {
+    if (kIsWeb) return 'Web Browser';
+    try {
+      if (Platform.isWindows) {
+        final host = Platform.localHostname.trim();
+        return host.isNotEmpty ? host : 'Windows PC';
+      }
+      if (Platform.isMacOS) {
+        final host = Platform.localHostname.replaceAll('.local', '').trim();
+        return host.isNotEmpty ? host : 'Mac';
+      }
+      if (Platform.isLinux) {
+        final host = Platform.localHostname.trim();
+        return host.isNotEmpty ? host : 'Linux PC';
+      }
+      if (Platform.isAndroid) return 'Android Phone';
+      if (Platform.isIOS) return 'iPhone';
+    } catch (_) {}
+    return 'This Device';
   }
 
   /// Enables end-to-end encryption with [passphrase] and immediately syncs an encrypted backup.

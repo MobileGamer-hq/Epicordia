@@ -65,22 +65,27 @@ class SyncEngine {
   /// deleted.
   Future<SyncResult> sync({
     required String deviceId,
+    String deviceName = 'Other Device',
     DateTime? lastSyncedAt,
     String? passphrase,
     SyncSelection selection = const SyncSelection.all(),
+    Map<String, Map<String, String>> knownNoteOrigins = const {},
     bool syncPreferences = true,
   }) async {
     // Ensure Epi AI tables exist in SQLite before reading/writing them.
     final epiRepo = EpiChatRepository(_db);
     await epiRepo.init();
 
+    final cleanDeviceName = _sanitizeFolderSegment(deviceName);
     final effectiveSyncPrefs =
         syncPreferences && (selection.isAllData || selection.syncPreferences);
 
     // 1. Export current local state (filtered to selection when selective mode is active)
     final localPayload = await _exportLocalPayload(
       deviceId: deviceId,
+      deviceName: cleanDeviceName,
       selection: selection,
+      knownNoteOrigins: knownNoteOrigins,
       includePreferences: effectiveSyncPrefs,
     );
 
@@ -130,12 +135,16 @@ class SyncEngine {
     );
 
     // 5. Apply merged state to local SQLite + syncable preferences
-    //    (non-destructively in selective mode so local-only items stay untouched!)
+    //    Remote notes from other devices are placed into a folder named after
+    //    that origin device so users immediately see which device they came from.
+    final remoteDeviceFolders = <String>{};
     if (remotePayload != null) {
       await _applyMergedPayloadLocally(
         merged: mergeOutcome.payload,
+        currentDeviceId: deviceId,
         selectiveMode: !selection.isAllData,
         applyPreferences: effectiveSyncPrefs,
+        outRemoteDeviceFolders: remoteDeviceFolders,
       );
     }
 
@@ -196,6 +205,8 @@ class SyncEngine {
       attachmentsDownloaded: attStats.downloaded,
       isEncrypted: passphrase != null && passphrase.isNotEmpty,
       updatedSelection: updatedSelection,
+      remoteDeviceFolders: remoteDeviceFolders,
+      noteOrigins: mergeOutcome.payload.noteOrigins,
     );
   }
 
@@ -210,7 +221,9 @@ class SyncEngine {
 
   Future<SyncPayload> _exportLocalPayload({
     required String deviceId,
+    required String deviceName,
     required SyncSelection selection,
+    required Map<String, Map<String, String>> knownNoteOrigins,
     required bool includePreferences,
   }) async {
     var boards = await _db.select(_db.boards).get();
@@ -357,6 +370,57 @@ class SyncEngine {
       } catch (_) {}
     }
 
+    // Build note origin map & canonical folder paths (strip remote device prefix
+    // if a note originally came from another device so folders never double-nest)
+    final exportedOrigins = <String, Map<String, String>>{};
+    final serializedPins = pins.map((pin) {
+      String? canonicalFolder = pin.folder;
+      if (pin.type == 'note') {
+        final existingOrigin = knownNoteOrigins[pin.id];
+        if (existingOrigin != null &&
+            (existingOrigin['deviceId']?.isNotEmpty ?? false) &&
+            existingOrigin['deviceId'] != deviceId) {
+          exportedOrigins[pin.id] = Map<String, String>.from(existingOrigin);
+          final originName =
+              _sanitizeFolderSegment(existingOrigin['deviceName'] ?? '');
+          if (originName.isNotEmpty && canonicalFolder != null) {
+            final trimmed = canonicalFolder.trim();
+            if (trimmed == originName) {
+              canonicalFolder = null;
+            } else if (trimmed.startsWith('$originName/')) {
+              canonicalFolder = trimmed.substring(originName.length + 1);
+            }
+          }
+        } else {
+          exportedOrigins[pin.id] = {
+            'deviceId': deviceId,
+            'deviceName': deviceName,
+          };
+        }
+      }
+      return {
+        'id': pin.id,
+        'boardId': pin.boardId,
+        'type': pin.type,
+        'x': pin.x,
+        'y': pin.y,
+        'width': pin.width,
+        'height': pin.height,
+        'zIndex': pin.zIndex,
+        'rotation': pin.rotation,
+        'colorTag': pin.colorTag,
+        'content': pin.content,
+        'parentFrameId': pin.parentFrameId,
+        'linkedBoardId': pin.linkedBoardId,
+        'tags': pin.tags,
+        'folder': canonicalFolder,
+        'isLocked': pin.isLocked,
+        'entryDate': pin.entryDate?.toUtc().toIso8601String(),
+        'createdAt': pin.createdAt.toUtc().toIso8601String(),
+        'modifiedAt': pin.modifiedAt.toUtc().toIso8601String(),
+      };
+    }).toList();
+
     return SyncPayload(
       formatVersion: kSyncFormatVersion,
       dbSchemaVersion: _db.schemaVersion,
@@ -374,29 +438,7 @@ class SyncEngine {
                 'modifiedAt': b.modifiedAt.toUtc().toIso8601String(),
               })
           .toList(),
-      pins: pins
-          .map((pin) => {
-                'id': pin.id,
-                'boardId': pin.boardId,
-                'type': pin.type,
-                'x': pin.x,
-                'y': pin.y,
-                'width': pin.width,
-                'height': pin.height,
-                'zIndex': pin.zIndex,
-                'rotation': pin.rotation,
-                'colorTag': pin.colorTag,
-                'content': pin.content,
-                'parentFrameId': pin.parentFrameId,
-                'linkedBoardId': pin.linkedBoardId,
-                'tags': pin.tags,
-                'folder': pin.folder,
-                'isLocked': pin.isLocked,
-                'entryDate': pin.entryDate?.toUtc().toIso8601String(),
-                'createdAt': pin.createdAt.toUtc().toIso8601String(),
-                'modifiedAt': pin.modifiedAt.toUtc().toIso8601String(),
-              })
-          .toList(),
+      pins: serializedPins,
       tasks: tasks
           .map((t) => {
                 'id': t.id,
@@ -486,6 +528,7 @@ class SyncEngine {
           .toList(),
       preferences: prefsMap,
       preferencesModifiedAt: prefsModifiedAt,
+      noteOrigins: exportedOrigins,
     );
   }
 
@@ -702,6 +745,18 @@ class SyncEngine {
         .where((t) => t.deletedAt.isAfter(pruneCutoff))
         .toList();
 
+    // Merge note origins (remote origin wins if local didn't know it yet,
+    // and only retain origins for live pins)
+    final mergedOrigins = <String, Map<String, String>>{
+      ...remote.noteOrigins,
+      ...local.noteOrigins,
+    };
+    // Ensure remote notes not present locally keep their remote origin
+    for (final entry in remote.noteOrigins.entries) {
+      mergedOrigins.putIfAbsent(entry.key, () => entry.value);
+    }
+    mergedOrigins.removeWhere((id, _) => !pinIds.contains(id));
+
     return _MergeOutcome(
       conflictCopiesCreated: conflictCopies,
       payload: SyncPayload(
@@ -721,6 +776,7 @@ class SyncEngine {
         tombstones: activeTombstones,
         preferences: mergedPrefs,
         preferencesModifiedAt: mergedPrefsTime,
+        noteOrigins: mergedOrigins,
       ),
     );
   }
@@ -847,8 +903,10 @@ class SyncEngine {
 
   Future<void> _applyMergedPayloadLocally({
     required SyncPayload merged,
+    required String currentDeviceId,
     required bool selectiveMode,
     required bool applyPreferences,
+    required Set<String> outRemoteDeviceFolders,
   }) async {
     // Capture device-local OS calendar/reminder IDs before upserting tasks
     final existingTasks = await _db.select(_db.tasks).get();
@@ -945,11 +1003,34 @@ class SyncEngine {
       }
 
       for (final pin in merged.pins) {
+        final pinId = pin['id'] as String;
+        final pinType = pin['type'] as String;
+        String? resolvedFolder = pin['folder'] as String?;
+
+        // Place notes synced from OTHER devices into a folder named after that device
+        if (pinType == 'note') {
+          final origin = merged.noteOrigins[pinId];
+          final originDeviceId = origin?['deviceId'] ?? '';
+          if (originDeviceId.isNotEmpty && originDeviceId != currentDeviceId) {
+            final originName = _sanitizeFolderSegment(
+              origin?['deviceName'] ?? 'Other Device',
+            );
+            outRemoteDeviceFolders.add(originName);
+            final trimmed = resolvedFolder?.trim() ?? '';
+            if (trimmed.isEmpty) {
+              resolvedFolder = originName;
+            } else if (trimmed != originName &&
+                !trimmed.startsWith('$originName/')) {
+              resolvedFolder = '$originName/$trimmed';
+            }
+          }
+        }
+
         await _db.into(_db.pins).insert(
               PinsCompanion.insert(
-                id: pin['id'] as String,
+                id: pinId,
                 boardId: Value(pin['boardId'] as String?),
-                type: pin['type'] as String,
+                type: pinType,
                 x: Value(((pin['x'] as num?) ?? 0.0).toDouble()),
                 y: Value(((pin['y'] as num?) ?? 0.0).toDouble()),
                 width: Value(((pin['width'] as num?) ?? 200.0).toDouble()),
@@ -961,7 +1042,7 @@ class SyncEngine {
                 parentFrameId: Value(pin['parentFrameId'] as String?),
                 linkedBoardId: Value(pin['linkedBoardId'] as String?),
                 tags: Value(pin['tags'] as String?),
-                folder: Value(pin['folder'] as String?),
+                folder: Value(resolvedFolder),
                 isLocked: Value((pin['isLocked'] as bool?) ?? false),
                 entryDate: Value(_parseNullableTime(pin['entryDate'])),
                 createdAt: Value(_parseTime(pin['createdAt'])),
@@ -1160,6 +1241,12 @@ class SyncEngine {
       return DateTime.tryParse(raw)?.toUtc();
     }
     return null;
+  }
+
+  /// Sanitizes a device name so it is always a clean single folder segment.
+  String _sanitizeFolderSegment(String raw) {
+    final cleaned = raw.trim().replaceAll('/', '-').replaceAll('\\', '-');
+    return cleaned.isEmpty ? 'Other Device' : cleaned;
   }
 
   /// Ensures self-referential rows (parentBoardId, parentFrameId, recurrenceParentId)

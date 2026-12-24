@@ -5,22 +5,26 @@ import 'package:drift/drift.dart' as drift;
 import '../../data/database/database.dart';
 import '../../data/providers.dart';
 import '../../core/theme.dart';
+import '../../core/utils/schedule_shade_palette.dart';
 import '../../domain/services/notification_service.dart';
 
 class EditTimetableSlotDialog extends ConsumerStatefulWidget {
   final TimetableSlotEntity? slot;
   final int? defaultDayOfWeek;
+  final TimeOfDay? defaultStartTime;
 
   const EditTimetableSlotDialog({
     super.key,
     this.slot,
     this.defaultDayOfWeek,
+    this.defaultStartTime,
   });
 
   static Future<void> show(
     BuildContext context, {
     TimetableSlotEntity? slot,
     int? defaultDayOfWeek,
+    TimeOfDay? defaultStartTime,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -29,6 +33,7 @@ class EditTimetableSlotDialog extends ConsumerStatefulWidget {
       builder: (ctx) => EditTimetableSlotDialog(
         slot: slot,
         defaultDayOfWeek: defaultDayOfWeek,
+        defaultStartTime: defaultStartTime,
       ),
     );
   }
@@ -48,15 +53,6 @@ class _EditTimetableSlotDialogState extends ConsumerState<EditTimetableSlotDialo
   TimeOfDay _endTime = const TimeOfDay(hour: 10, minute: 0);
   String? _selectedColorTag;
 
-  final List<String> _colorTags = [
-    '#0137c3', // Blue
-    '#785a00', // Gold/Yellow
-    '#00543f', // Emerald
-    '#ba1a1a', // Crimson
-    '#6E96FF', // Soft Blue
-    '#89f1ca', // Mint
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -70,6 +66,12 @@ class _EditTimetableSlotDialogState extends ConsumerState<EditTimetableSlotDialo
       _endTime = _parseTimeOfDay(widget.slot!.endTime);
     } else {
       _selectedDays = {widget.defaultDayOfWeek ?? 1};
+      _selectedColorTag = ScheduleShadePalette.shadeKeys[2];
+      if (widget.defaultStartTime != null) {
+        _startTime = widget.defaultStartTime!;
+        final endHour = (_startTime.hour + 1).clamp(0, 23);
+        _endTime = TimeOfDay(hour: endHour, minute: _startTime.minute);
+      }
     }
   }
 
@@ -181,7 +183,10 @@ class _EditTimetableSlotDialogState extends ConsumerState<EditTimetableSlotDialo
   Future<void> _delete() async {
     if (widget.slot != null) {
       await ref.read(timetableDaoProvider).deleteSlot(widget.slot!.id);
-      await _notificationService.cancelTimetableSlotNotification(widget.slot!.id);
+      await _notificationService.cancelTimetableSlotNotification(
+        widget.slot!.id,
+        title: widget.slot!.title,
+      );
     }
     if (mounted) Navigator.of(context).pop();
   }
@@ -366,32 +371,66 @@ class _EditTimetableSlotDialogState extends ConsumerState<EditTimetableSlotDialo
             ),
             const SizedBox(height: 16),
 
-            // Color Tag Selector
-            Text('Color Accent', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textSecondary)),
-            const SizedBox(height: 8),
-            Row(
-              children: _colorTags.map((colorHex) {
-                final isSelected = _selectedColorTag == colorHex;
-                final color = Color(int.parse(colorHex.replaceFirst('#', '0xff')));
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedColorTag = colorHex),
-                  child: Container(
-                    margin: const EdgeInsets.only(right: 12),
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: isSelected
-                          ? Border.all(color: textPrimary, width: 2.5)
-                          : null,
-                    ),
-                    child: isSelected
-                        ? const Icon(Icons.check, size: 18, color: Colors.white)
-                        : null,
-                  ),
+            // Color Tag Selector (6 curated multi-color categories)
+            Text('Event Color', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textSecondary)),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (context) {
+                final shades = ScheduleShadePalette.shades(isDark: isDark);
+                final resolvedCurrent = ScheduleShadePalette.resolve(
+                  _selectedColorTag,
+                  isDark: isDark,
                 );
-              }).toList(),
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: shades.map((shade) {
+                    final isSelected = _selectedColorTag == shade.key ||
+                        (_selectedColorTag != null && resolvedCurrent.key == shade.key);
+                    return GestureDetector(
+                      onTap: () => setState(() => _selectedColorTag = shade.key),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: isSelected ? shade.bodyBg : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: isSelected ? shade.accentBar : borderClr,
+                            width: isSelected ? 1.6 : 1.0,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: shade.swatch,
+                                shape: BoxShape.circle,
+                              ),
+                              child: isSelected
+                                  ? const Icon(Icons.check, size: 10, color: Colors.white)
+                                  : null,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              shade.label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                color: isSelected ? shade.titleColor : textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
             ),
             const SizedBox(height: 16),
 

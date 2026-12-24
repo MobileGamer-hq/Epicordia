@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, File, Platform;
 
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis_auth/auth_io.dart' as auth_io;
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'google_auth_config.dart';
@@ -223,19 +224,51 @@ class GoogleAuthService {
     }
   }
 
-  Future<GoogleAccountInfo?> _signInDesktop() async {
-    if (!GoogleAuthConfig.hasDesktopCredentials) {
-      throw const GoogleAuthConfigException(
-        'Desktop Google OAuth Client ID & Secret are not configured yet. '
-        'See GOOGLE_DRIVE_SYNC_SETUP.md to add GOOGLE_DESKTOP_CLIENT_ID and '
-        'GOOGLE_DESKTOP_CLIENT_SECRET.',
-      );
+  /// Resolves Desktop OAuth2 client ID & secret from compile-time `--dart-define`
+  /// values, falling back to a local `oauth_defines.json` file if present (so
+  /// `flutter run -d windows` works out of the box without extra CLI flags).
+  auth_io.ClientId? _resolveDesktopClientId() {
+    var id = GoogleAuthConfig.desktopClientId.trim();
+    var secret = GoogleAuthConfig.desktopClientSecret.trim();
+
+    if (id.isEmpty || secret.isEmpty) {
+      final candidates = <String>[
+        p.join(Directory.current.path, 'oauth_defines.json'),
+        p.join(File(Platform.resolvedExecutable).parent.path, 'oauth_defines.json'),
+      ];
+      for (final path in candidates) {
+        try {
+          final f = File(path);
+          if (f.existsSync()) {
+            final map = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+            if (id.isEmpty) {
+              id = (map['GOOGLE_DESKTOP_CLIENT_ID'] as String? ?? '').trim();
+            }
+            if (secret.isEmpty) {
+              secret =
+                  (map['GOOGLE_DESKTOP_CLIENT_SECRET'] as String? ?? '').trim();
+            }
+            if (id.isNotEmpty && secret.isNotEmpty) break;
+          }
+        } catch (e) {
+          debugPrint('Failed reading $path: $e');
+        }
+      }
     }
 
-    final clientId = auth_io.ClientId(
-      GoogleAuthConfig.desktopClientId,
-      GoogleAuthConfig.desktopClientSecret,
-    );
+    if (id.isEmpty || secret.isEmpty) return null;
+    return auth_io.ClientId(id, secret);
+  }
+
+  Future<GoogleAccountInfo?> _signInDesktop() async {
+    final clientId = _resolveDesktopClientId();
+    if (clientId == null) {
+      throw const GoogleAuthConfigException(
+        'Desktop Google OAuth Client Secret is missing in this build. '
+        'Build with --dart-define-from-file=oauth_defines.json (or set '
+        'GOOGLE_DESKTOP_CLIENT_SECRET in GitHub Actions secrets).',
+      );
+    }
 
     final baseClient = http.Client();
     try {
@@ -269,11 +302,13 @@ class GoogleAuthService {
   }
 
   Future<http.Client?> _getDesktopClient({bool interactive = false}) async {
-    if (!GoogleAuthConfig.hasDesktopCredentials) {
+    final clientId = _resolveDesktopClientId();
+    if (clientId == null) {
       if (interactive) {
         throw const GoogleAuthConfigException(
-          'Desktop Google OAuth Client ID & Secret are not configured yet. '
-          'See GOOGLE_DRIVE_SYNC_SETUP.md.',
+          'Desktop Google OAuth Client Secret is missing in this build. '
+          'Build with --dart-define-from-file=oauth_defines.json (or set '
+          'GOOGLE_DESKTOP_CLIENT_SECRET in GitHub Actions secrets).',
         );
       }
       return null;
@@ -287,10 +322,6 @@ class GoogleAuthService {
     }
 
     final storedCreds = _decodeCredentials(credsJson);
-    final clientId = auth_io.ClientId(
-      GoogleAuthConfig.desktopClientId,
-      GoogleAuthConfig.desktopClientSecret,
-    );
 
     final baseClient = http.Client();
     final autoClient = auth_io.autoRefreshingClient(

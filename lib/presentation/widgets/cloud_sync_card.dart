@@ -220,6 +220,20 @@ class CloudSyncCard extends ConsumerWidget {
             child: Column(
               children: [
                 _MetaRow(
+                  label: 'This device',
+                  value: syncState.deviceName,
+                  textSecondary: textSecondary,
+                  textPrimary: textPrimary,
+                  onEdit: isSyncing
+                      ? null
+                      : () => _showEditDeviceNameDialog(
+                            context,
+                            notifier,
+                            syncState.deviceName,
+                          ),
+                ),
+                const SizedBox(height: 6),
+                _MetaRow(
                   label: 'Last synced',
                   value: isSyncing
                       ? 'Syncing...'
@@ -601,6 +615,54 @@ class CloudSyncCard extends ConsumerWidget {
     }
   }
 
+  Future<void> _showEditDeviceNameDialog(
+    BuildContext context,
+    CloudSyncNotifier notifier,
+    String currentName,
+  ) async {
+    final ctrl = TextEditingController(text: currentName);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Device Name'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Notes synced from this device will appear inside a folder with this name on your other devices.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Device name',
+                hintText: 'e.g. Somto\'s Phone or Windows PC',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && result.isNotEmpty) {
+      await notifier.setDeviceName(result);
+      FeedbackService.showSuccess('Device name updated to "$result"');
+    }
+  }
+
   Future<bool> _confirmDisableEncryption(BuildContext context) async {
     final res = await showDialog<bool>(
       context: context,
@@ -671,12 +733,14 @@ class _MetaRow extends StatelessWidget {
   final String value;
   final Color textSecondary;
   final Color textPrimary;
+  final VoidCallback? onEdit;
 
   const _MetaRow({
     required this.label,
     required this.value,
     required this.textSecondary,
     required this.textPrimary,
+    this.onEdit,
   });
 
   @override
@@ -685,13 +749,29 @@ class _MetaRow extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: TextStyle(fontSize: 12.5, color: textSecondary)),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: textPrimary,
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: textPrimary,
+              ),
+            ),
+            if (onEdit != null) ...[
+              const SizedBox(width: 4),
+              InkWell(
+                onTap: onEdit,
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(Icons.edit_outlined, size: 14, color: textSecondary),
+                ),
+              ),
+            ],
+          ],
         ),
       ],
     );

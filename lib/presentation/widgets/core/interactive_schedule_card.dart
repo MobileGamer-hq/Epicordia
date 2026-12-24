@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/utils/schedule_shade_palette.dart';
 import '../../../core/feedback_service.dart';
 import '../../../data/database/database.dart';
 import '../../../data/providers.dart';
+import '../../../domain/services/notification_service.dart';
 import '../edit_timetable_slot_dialog.dart';
 import 'item_interaction_dialogs.dart';
 
@@ -25,7 +27,6 @@ class InteractiveScheduleCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final colorScheme = theme.colorScheme;
 
     const dayNames = [
       'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
@@ -34,12 +35,11 @@ class InteractiveScheduleCard extends ConsumerWidget {
         ? dayNames[slot.dayOfWeek - 1]
         : 'Day ${slot.dayOfWeek}';
 
-    Color accentColor = colorScheme.primary;
-    if (slot.colorTag != null && slot.colorTag!.isNotEmpty) {
-      try {
-        accentColor = Color(int.parse(slot.colorTag!.replaceFirst('#', '0xff')));
-      } catch (_) {}
-    }
+    final accentColor = ScheduleShadePalette.resolve(
+      slot.colorTag,
+      isDark: isDark,
+      fallbackSeed: slot.id,
+    ).swatch;
 
     final cardBg = isDark ? EpicordiaColors.surfaceCardDark : EpicordiaColors.surfaceCardLight;
     final borderClr = isDark ? EpicordiaColors.borderSubtleDark : EpicordiaColors.borderSubtleLight;
@@ -93,6 +93,10 @@ class InteractiveScheduleCard extends ConsumerWidget {
                     color: EpicordiaColors.errorLight,
                     onTap: () async {
                       await ref.read(timetableDaoProvider).deleteSlot(slot.id);
+                      await NotificationService().cancelTimetableSlotNotification(
+                        slot.id,
+                        title: slot.title,
+                      );
                       if (context.mounted) {
                         FeedbackService.showSuccess('Schedule event deleted');
                       }

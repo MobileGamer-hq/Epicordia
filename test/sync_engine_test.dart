@@ -618,4 +618,96 @@ void main() {
       await dbB.close();
     }
   });
+
+  test(
+      'places synced notes from another device into a device-named folder without double-nesting',
+      () async {
+    final transport = InMemoryCloudTransport();
+    final dbPC = openMemoryDb();
+    final dbPhone = openMemoryDb();
+
+    try {
+      final now = DateTime.now().toUtc();
+
+      // PC has 1 root note and 1 note in "Work"
+      await dbPC.pinDao.insertPin(
+        PinsCompanion.insert(
+          id: 'pc-root-note',
+          type: 'note',
+          content: Value(
+            NoteDocument.encodeBlocks([NoteBlock(text: 'PC Root Note')]),
+          ),
+          createdAt: Value(now),
+          modifiedAt: Value(now),
+        ),
+      );
+      await dbPC.pinDao.insertPin(
+        PinsCompanion.insert(
+          id: 'pc-work-note',
+          type: 'note',
+          folder: const Value('Work'),
+          content: Value(
+            NoteDocument.encodeBlocks([NoteBlock(text: 'PC Work Note')]),
+          ),
+          createdAt: Value(now),
+          modifiedAt: Value(now),
+        ),
+      );
+
+      // Phone has 1 root note
+      await dbPhone.pinDao.insertPin(
+        PinsCompanion.insert(
+          id: 'phone-note',
+          type: 'note',
+          content: Value(
+            NoteDocument.encodeBlocks([NoteBlock(text: 'Phone Quick Idea')]),
+          ),
+          createdAt: Value(now),
+          modifiedAt: Value(now),
+        ),
+      );
+
+      final enginePC = SyncEngine(db: dbPC, transport: transport);
+      final enginePhone = SyncEngine(db: dbPhone, transport: transport);
+
+      // 1. PC syncs
+      final resPC1 = await enginePC.sync(
+        deviceId: 'dev-pc',
+        deviceName: 'Somto-PC',
+        syncPreferences: false,
+      );
+
+      // 2. Phone syncs -> receives PC's notes inside "Somto-PC" folder
+      final resPhone = await enginePhone.sync(
+        deviceId: 'dev-phone',
+        deviceName: 'Android Phone',
+        syncPreferences: false,
+      );
+
+      expect(resPhone.remoteDeviceFolders, contains('Somto-PC'));
+      expect((await dbPhone.pinDao.getPin('pc-root-note'))!.folder, 'Somto-PC');
+      expect(
+        (await dbPhone.pinDao.getPin('pc-work-note'))!.folder,
+        'Somto-PC/Work',
+      );
+      expect((await dbPhone.pinDao.getPin('phone-note'))!.folder, isNull);
+
+      // 3. PC syncs again -> receives Phone's note inside "Android Phone" folder,
+      //    and keeps its own notes in their original folders (no double-nesting!)
+      final resPC2 = await enginePC.sync(
+        deviceId: 'dev-pc',
+        deviceName: 'Somto-PC',
+        knownNoteOrigins: resPC1.noteOrigins,
+        syncPreferences: false,
+      );
+
+      expect(resPC2.remoteDeviceFolders, contains('Android Phone'));
+      expect((await dbPC.pinDao.getPin('phone-note'))!.folder, 'Android Phone');
+      expect((await dbPC.pinDao.getPin('pc-root-note'))!.folder, isNull);
+      expect((await dbPC.pinDao.getPin('pc-work-note'))!.folder, 'Work');
+    } finally {
+      await dbPC.close();
+      await dbPhone.close();
+    }
+  });
 }

@@ -14,6 +14,7 @@ import '../../domain/models/in_app_timer_model.dart';
 import '../../presentation/notifiers/alarm_timer_provider.dart';
 import 'epi_models.dart';
 import 'epi_action_log.dart';
+import '../services/notification_service.dart';
 import '../../data/repository/board_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'epi_chat_controller.dart';
@@ -1595,6 +1596,7 @@ class EpiToolExecutor {
       timestamp: DateTime.now(),
       undoAction: () async {
         await timetableDao.deleteSlot(newSlotId);
+        await NotificationService().cancelTimetableSlotNotification(newSlotId, title: title);
       },
     ));
 
@@ -1749,6 +1751,7 @@ class EpiToolExecutor {
     if (existing == null) throw Exception('Schedule slot $slotId not found');
 
     await timetableDao.deleteSlot(slotId);
+    await NotificationService().cancelTimetableSlotNotification(slotId, title: existing.title);
 
     ref.read(epiActionLogProvider.notifier).recordAction(EpiLogEntry(
       id: action.id,
@@ -1807,6 +1810,7 @@ class EpiToolExecutor {
 
     for (final s in toDelete) {
       await timetableDao.deleteSlot(s.id);
+      await NotificationService().cancelTimetableSlotNotification(s.id, title: s.title);
     }
 
     final reason = action.parameters['reason']?.toString();

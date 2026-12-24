@@ -13,8 +13,29 @@ class NotificationService {
   NotificationService({FlutterLocalNotificationsPlugin? plugin})
       : _notificationsPlugin = plugin ?? FlutterLocalNotificationsPlugin();
 
+  /// Deterministic 32-bit FNV-1a hash so string IDs map to the exact same
+  /// notification ID across app restarts and platforms (unlike `String.hashCode`,
+  /// which is randomly salted per Dart VM run).
+  static int _deterministicStringHash(String input) {
+    int hash = 0x811c9dc5;
+    for (int i = 0; i < input.length; i++) {
+      hash ^= input.codeUnitAt(i);
+      hash = (hash * 0x01000193) & 0x7fffffff;
+    }
+    return hash;
+  }
+
   /// Converts any string/int ID into a safe 32-bit integer for Android notifications (<= 2,147,483,647).
   static int _toSafe32BitId(dynamic id) {
+    if (id is int) {
+      return id.abs() % 200000000;
+    }
+    return _deterministicStringHash(id.toString()) % 200000000;
+  }
+
+  /// Legacy process-local hash used in older versions, kept only so cancellation
+  /// can still clear notifications scheduled before the deterministic hash fix.
+  static int _toLegacySafe32BitId(dynamic id) {
     if (id is int) {
       return id.abs() % 200000000;
     }
@@ -65,6 +86,7 @@ class NotificationService {
     required tz.TZDateTime scheduledDate,
     required NotificationDetails notificationDetails,
     DateTimeComponents? matchDateTimeComponents,
+    String? payload,
   }) async {
     try {
       await _notificationsPlugin.zonedSchedule(
@@ -75,6 +97,7 @@ class NotificationService {
         notificationDetails: notificationDetails,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         matchDateTimeComponents: matchDateTimeComponents,
+        payload: payload,
       );
     } catch (_) {
       try {
@@ -86,6 +109,7 @@ class NotificationService {
           notificationDetails: notificationDetails,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           matchDateTimeComponents: matchDateTimeComponents,
+          payload: payload,
         );
       } catch (e) {
         debugPrint('Zoned schedule error (e.g. uninitialized platform plugin in unit test): $e');
@@ -372,6 +396,7 @@ class NotificationService {
           scheduledDate: tz.TZDateTime.from(tenMinBefore, tz.local),
           notificationDetails: notificationDetails,
           matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+          payload: 'timetable:$slotId',
         );
       } catch (e) {
         debugPrint('Failed to schedule 10m timetable notification: $e');
@@ -387,18 +412,51 @@ class NotificationService {
         scheduledDate: tz.TZDateTime.from(nextOccurrence, tz.local),
         notificationDetails: notificationDetails,
         matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        payload: 'timetable:$slotId',
       );
     } catch (e) {
       debugPrint('Failed to schedule exact timetable notification: $e');
     }
   }
 
-  /// Cancel notifications for a timetable schedule slot.
-  Future<void> cancelTimetableSlotNotification(dynamic slotId) async {
+  /// Cancel notifications for a timetable schedule slot (including any legacy
+  /// or orphaned pending notifications matching this slot's payload or title).
+  Future<void> cancelTimetableSlotNotification(
+    dynamic slotId, {
+    String? title,
+  }) async {
     try {
       final safeBaseId = _toSafe32BitId(slotId);
       await _notificationsPlugin.cancel(id: safeBaseId * 10 + 1);
       await _notificationsPlugin.cancel(id: safeBaseId * 10 + 2);
+
+      // Also cancel legacy hashCode IDs in case scheduled during this session
+      final legacyBaseId = _toLegacySafe32BitId(slotId);
+      if (legacyBaseId != safeBaseId) {
+        await _notificationsPlugin.cancel(id: legacyBaseId * 10 + 1);
+        await _notificationsPlugin.cancel(id: legacyBaseId * 10 + 2);
+      }
+
+      // Sweep pending notifications to clear any orphaned OS notifications
+      // (e.g. scheduled before deterministic hashing was introduced).
+      try {
+        final pending = await _notificationsPlugin.pendingNotificationRequests();
+        final expectedPayload = 'timetable:$slotId';
+        final expectedTenMinTitle = title != null ? 'Schedule in 10m: $title' : null;
+        final expectedNowTitle = title != null ? 'Schedule Now: $title' : null;
+
+        for (final req in pending) {
+          final matchesPayload = req.payload == expectedPayload;
+          final matchesTitle = title != null &&
+              title.isNotEmpty &&
+              (req.title == expectedTenMinTitle || req.title == expectedNowTitle);
+          if (matchesPayload || matchesTitle) {
+            await _notificationsPlugin.cancel(id: req.id);
+          }
+        }
+      } catch (_) {
+        // pendingNotificationRequests may not be supported on all platforms/tests
+      }
     } catch (e) {
       debugPrint('Notification cancel error: $e');
     }
@@ -413,6 +471,15 @@ class NotificationService {
       await _notificationsPlugin.cancel(id: safeBaseId * 10 + 2);
       await _notificationsPlugin.cancel(id: safeBaseId * 10 + 3);
       await _notificationsPlugin.cancel(id: safeBaseId * 10 + 4);
+
+      final legacyBaseId = _toLegacySafe32BitId(baseId);
+      if (legacyBaseId != safeBaseId) {
+        await _notificationsPlugin.cancel(id: legacyBaseId);
+        await _notificationsPlugin.cancel(id: legacyBaseId * 10 + 1);
+        await _notificationsPlugin.cancel(id: legacyBaseId * 10 + 2);
+        await _notificationsPlugin.cancel(id: legacyBaseId * 10 + 3);
+        await _notificationsPlugin.cancel(id: legacyBaseId * 10 + 4);
+      }
     } catch (e) {
       debugPrint('Notification cancel error: $e');
     }
@@ -447,9 +514,22 @@ class NotificationService {
     }
   }
 
-  /// Sync/reschedule all weekly timetable slots.
+  /// Sync/reschedule all weekly timetable slots, first purging any stale/orphaned
+  /// timetable notifications so deleted events can never fire again.
   Future<void> syncAllTimetableSlotNotifications(TimetableDao timetableDao) async {
     try {
+      try {
+        final pending = await _notificationsPlugin.pendingNotificationRequests();
+        for (final req in pending) {
+          final isTimetablePayload = req.payload?.startsWith('timetable:') ?? false;
+          final isTimetableTitle = (req.title?.startsWith('Schedule in 10m:') ?? false) ||
+              (req.title?.startsWith('Schedule Now:') ?? false);
+          if (isTimetablePayload || isTimetableTitle) {
+            await _notificationsPlugin.cancel(id: req.id);
+          }
+        }
+      } catch (_) {}
+
       final slots = await timetableDao.getAllSlots();
       for (final slot in slots) {
         await scheduleTimetableSlotNotification(

@@ -18,7 +18,10 @@ import '../../core/theme.dart';
 import '../../core/feedback_service.dart';
 import '../../core/theme_provider.dart';
 import '../../domain/epi/epi_api_service.dart';
+import '../notifiers/daily_todo_provider.dart';
+import '../widgets/daily_todo_prompt_sheet.dart';
 import '../widgets/proactive_checkin_card.dart';
+import '../widgets/today_todo_section.dart';
 
 final epiDailyThoughtProvider = FutureProvider.autoDispose<String?>((ref) async {
   final apiService = ref.watch(epiApiServiceProvider);
@@ -33,11 +36,25 @@ class TodayDashboard extends ConsumerStatefulWidget {
 }
 
 class _TodayDashboardState extends ConsumerState<TodayDashboard> {
+  bool _hasShownDailyPromptThisSession = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(taskRepositoryProvider).resetCompletedRecurringTasks();
+    });
+  }
+
+  void _maybeShowDailyPrompt() {
+    if (_hasShownDailyPromptThisSession) return;
+    _hasShownDailyPromptThisSession = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = ref.read(dailyTodoProvider);
+      if (state.shouldPromptToday) {
+        showDailyTodoPromptModal(context, isMorningPrompt: true);
+      }
     });
   }
 
@@ -98,6 +115,17 @@ class _TodayDashboardState extends ConsumerState<TodayDashboard> {
     final dailyThoughtAsync = ref.watch(epiDailyThoughtProvider);
     final subtitleText = dailyThoughtAsync.value ?? "Here's your workspace overview for this week.";
 
+    // Auto-prompt once per new day when Today's Todo hasn't been set yet
+    ref.listen(dailyTodoProvider, (prev, next) {
+      if (next.shouldPromptToday && (prev == null || !prev.hasLoaded)) {
+        _maybeShowDailyPrompt();
+      }
+    });
+    final currentTodoState = ref.read(dailyTodoProvider);
+    if (currentTodoState.shouldPromptToday) {
+      _maybeShowDailyPrompt();
+    }
+
     return SingleChildScrollView(
       child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -134,20 +162,8 @@ class _TodayDashboardState extends ConsumerState<TodayDashboard> {
               // Proactive Cold-Start Check-in Card (Appears if items present, silent if clear)
               const ProactiveCheckinCard(),
 
-              // Activity Heatmap
-              Hero(
-                tag: 'heatmap-hero',
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => context.push('/calendar'),
-                    borderRadius: BorderRadius.circular(12),
-                    child: const ActivityHeatmap(),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 28),
+              // Today's Todo (Daily Intention Ritual & Connected Tasks)
+              const TodayTodoSection(),
 
               // Today's Recurring Schedule Section
               _SectionHeader(
@@ -327,6 +343,21 @@ class _TodayDashboardState extends ConsumerState<TodayDashboard> {
               //     );
               //   },
               // ),
+              const SizedBox(height: 28),
+
+              // Activity Heatmap (moved to bottom)
+              Hero(
+                tag: 'heatmap-hero',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => context.push('/calendar'),
+                    borderRadius: BorderRadius.circular(14),
+                    child: const ActivityHeatmap(),
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 32),
             ],
           ),
@@ -620,9 +651,19 @@ class _ActivityHeatmapState extends ConsumerState<ActivityHeatmap> {
       return 4;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    final cardBg = isDark ? EpicordiaColors.surfaceCardDark : EpicordiaColors.surfaceCardLight;
+    final borderClr = isDark ? EpicordiaColors.borderSubtleDark : EpicordiaColors.borderSubtleLight;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderClr),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
         // Header
         Row(
           children: [
@@ -694,7 +735,7 @@ class _ActivityHeatmapState extends ConsumerState<ActivityHeatmap> {
 
             final availableWidth = constraints.maxWidth - dayLabelsWidth - labelSpacing;
             final cellWidth = (availableWidth - ((numberOfWeeks - 1) * columnSpacing)) / numberOfWeeks;
-            final cellHeight = cellWidth / 3;
+            final cellHeight = (cellWidth / 3).clamp(18.0, 32.0);
 
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -780,6 +821,7 @@ class _ActivityHeatmapState extends ConsumerState<ActivityHeatmap> {
           },
         ),
       ],
+      ),
     );
   }
 }

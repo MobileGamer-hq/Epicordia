@@ -44,7 +44,15 @@ jobs:
         run: flutter test
 
       - name: Build Windows Release
-        run: flutter build windows --release
+        env:
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+        run: |
+          if ("$env:GOOGLE_DESKTOP_CLIENT_SECRET" -ne "") {
+            flutter build windows --release --dart-define="GOOGLE_DESKTOP_CLIENT_SECRET=$env:GOOGLE_DESKTOP_CLIENT_SECRET"
+          } else {
+            flutter build windows --release
+          }
+        shell: pwsh
 
       - name: Compress Build Output
         shell: pwsh

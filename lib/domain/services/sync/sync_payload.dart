@@ -27,6 +27,9 @@ class SyncPayload {
   final List<SyncTombstoneRecord> tombstones;
   final Map<String, dynamic> preferences;
   final DateTime? preferencesModifiedAt;
+  /// Maps note/pin ID -> `{deviceId, deviceName}` so remote devices know which
+  /// device originally created/owns a synced note and place it in that device's folder.
+  final Map<String, Map<String, String>> noteOrigins;
 
   const SyncPayload({
     required this.formatVersion,
@@ -45,6 +48,7 @@ class SyncPayload {
     required this.tombstones,
     required this.preferences,
     this.preferencesModifiedAt,
+    this.noteOrigins = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -66,6 +70,7 @@ class SyncPayload {
         'preferences': preferences,
         'preferencesModifiedAt':
             preferencesModifiedAt?.toUtc().toIso8601String(),
+        'noteOrigins': noteOrigins,
       };
 
   String toJsonString() => jsonEncode(toJson());
@@ -95,6 +100,18 @@ class SyncPayload {
         ? Map<String, dynamic>.from(prefsRaw)
         : <String, dynamic>{};
 
+    final originsRaw = json['noteOrigins'];
+    final noteOrigins = <String, Map<String, String>>{};
+    if (originsRaw is Map) {
+      for (final entry in originsRaw.entries) {
+        if (entry.value is Map) {
+          noteOrigins[entry.key.toString()] = (entry.value as Map).map(
+            (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+          );
+        }
+      }
+    }
+
     return SyncPayload(
       formatVersion: (json['formatVersion'] as int?) ?? 1,
       dbSchemaVersion: (json['dbSchemaVersion'] as int?) ?? 6,
@@ -116,6 +133,7 @@ class SyncPayload {
       preferencesModifiedAt: json['preferencesModifiedAt'] != null
           ? DateTime.tryParse(json['preferencesModifiedAt'] as String)?.toUtc()
           : null,
+      noteOrigins: noteOrigins,
     );
   }
 }
@@ -162,6 +180,10 @@ class SyncResult {
   final int attachmentsDownloaded;
   final bool isEncrypted;
   final SyncSelection? updatedSelection;
+  /// Remote device folder names created/updated during this sync (e.g. "Somto-PC", "Android").
+  final Set<String> remoteDeviceFolders;
+  /// Updated note origin map to persist locally so re-syncs preserve original ownership.
+  final Map<String, Map<String, String>> noteOrigins;
 
   const SyncResult({
     required this.syncedAt,
@@ -174,5 +196,7 @@ class SyncResult {
     required this.attachmentsDownloaded,
     required this.isEncrypted,
     this.updatedSelection,
+    this.remoteDeviceFolders = const <String>{},
+    this.noteOrigins = const {},
   });
 }

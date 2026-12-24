@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/app_lock_provider.dart';
+import '../../../core/cloud_sync_provider.dart';
 import '../../../core/feedback_service.dart';
 import '../../../core/theme.dart';
 import '../../../data/database/database.dart';
@@ -9,6 +10,7 @@ import '../../../data/repository/pin_repository.dart';
 import '../../../domain/models/note_model.dart';
 import '../../../domain/state/note_folders_provider.dart';
 import '../../screens/pin_lock_screen.dart';
+import '../core/epicordia_folder_artwork.dart';
 
 enum ExplorerSegment { folders, tags }
 
@@ -571,6 +573,22 @@ class _NoteExplorerSidebarState extends ConsumerState<NoteExplorerSidebar> {
     final totalCount = node.totalNotesCount;
     final badgeBg = isDark ? const Color(0xFF232733) : const Color(0xFFE6E7ED);
 
+    final syncState = ref.watch(cloudSyncProvider);
+    final rootSegment = node.fullPath.split('/').first;
+    bool hasAnySyncedNote(_FolderTreeNode n) {
+      if (n.notes.any((note) => syncState.selection.noteIds.contains(note.id))) {
+        return true;
+      }
+      for (final sub in n.subfolders.values) {
+        if (hasAnySyncedNote(sub)) return true;
+      }
+      return false;
+    }
+    final isSyncedFolder = syncState.isConnected &&
+        (syncState.syncedDeviceFolders.contains(rootSegment) ||
+            (syncState.selection.isAllData && totalCount > 0) ||
+            hasAnySyncedNote(node));
+
     final sortedSubfolders = node.subfolders.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final totalChildren = sortedSubfolders.length + node.notes.length;
@@ -642,6 +660,14 @@ class _NoteExplorerSidebarState extends ConsumerState<NoteExplorerSidebar> {
                       ),
                     ),
                   ),
+                  if (isSyncedFolder) ...[
+                    const SizedBox(width: 4),
+                    const Tooltip(
+                      message: 'Synced with Google Drive',
+                      child: GoogleDriveMiniIcon(size: 13),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(

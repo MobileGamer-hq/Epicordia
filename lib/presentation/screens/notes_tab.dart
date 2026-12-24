@@ -5,6 +5,7 @@ import '../../data/repository/pin_repository.dart';
 import '../../data/repository/board_repository.dart';
 import '../../data/database/database.dart';
 import '../../domain/models/note_model.dart';
+import '../../core/cloud_sync_provider.dart';
 import '../../domain/state/note_folders_provider.dart';
 import '../../domain/state/note_workspace_provider.dart';
 import '../widgets/core/epicordia_folder_artwork.dart';
@@ -175,6 +176,7 @@ class _NotesTabState extends ConsumerState<NotesTab> {
     final notesAsync = ref.watch(allNotesProvider);
     final boardsAsync = ref.watch(allBoardsProvider);
     final foldersState = ref.watch(noteFoldersProvider);
+    final syncState = ref.watch(cloudSyncProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final bgApp = Theme.of(context).scaffoldBackgroundColor;
@@ -510,6 +512,13 @@ class _NotesTabState extends ConsumerState<NotesTab> {
                             .where((p) => p.startsWith('$folderPath/'))
                             .length;
                         final hasLocked = folderNotes.any((n) => n.isLocked);
+                        final rootSegment = folderPath.split('/').first;
+                        final isSyncedFolder = syncState.isConnected &&
+                            (syncState.syncedDeviceFolders.contains(rootSegment) ||
+                                (syncState.selection.isAllData && folderNotes.isNotEmpty) ||
+                                folderNotes.any(
+                                  (n) => syncState.selection.noteIds.contains(n.id),
+                                ));
 
                         return _FolderGridCard(
                           folderName: folderName,
@@ -517,6 +526,7 @@ class _NotesTabState extends ConsumerState<NotesTab> {
                           noteCount: folderNotes.length,
                           subfolderCount: subfolderCount,
                           hasLockedNotes: hasLocked,
+                          isSynced: isSyncedFolder,
                           onTap: () => setState(() => _currentFolderPath = folderPath),
                           onNoteDropped: (noteId) async {
                             await ref
@@ -713,6 +723,7 @@ class _FolderGridCard extends StatefulWidget {
   final int noteCount;
   final int subfolderCount;
   final bool hasLockedNotes;
+  final bool isSynced;
   final VoidCallback onTap;
   final ValueChanged<String> onNoteDropped;
   final VoidCallback onCreateSubfolder;
@@ -725,6 +736,7 @@ class _FolderGridCard extends StatefulWidget {
     required this.noteCount,
     required this.subfolderCount,
     required this.hasLockedNotes,
+    this.isSynced = false,
     required this.onTap,
     required this.onNoteDropped,
     required this.onCreateSubfolder,
@@ -847,6 +859,7 @@ class _FolderGridCardState extends State<_FolderGridCard> {
                           subfolderCount: widget.subfolderCount,
                           isOpen: isOpen,
                           hasLockedNotes: widget.hasLockedNotes,
+                          isSynced: widget.isSynced,
                           width: 120,
                           height: 104,
                         ),
