@@ -44,18 +44,18 @@ class AppDatabase extends _$AppDatabase {
       },
       onUpgrade: (Migrator m, int from, int to) async {
         if (from < 2) {
-          await m.addColumn(this.tasks, this.tasks.osReminderId as GeneratedColumn<Object>);
+          await _safeAddColumn(m, tasks, tasks.osReminderId as GeneratedColumn<Object>);
         }
         if (from < 3) {
-          await m.createTable(this.timetableSlots);
+          await _safeCreateTable(m, timetableSlots);
         }
         if (from < 4) {
-          await m.addColumn(this.pins, this.pins.tags as GeneratedColumn<Object>);
-          await m.addColumn(this.pins, this.pins.isLocked as GeneratedColumn<Object>);
-          await m.addColumn(this.pins, this.pins.entryDate as GeneratedColumn<Object>);
+          await _safeAddColumn(m, pins, pins.tags as GeneratedColumn<Object>);
+          await _safeAddColumn(m, pins, pins.isLocked as GeneratedColumn<Object>);
+          await _safeAddColumn(m, pins, pins.entryDate as GeneratedColumn<Object>);
         }
         if (from < 5) {
-          await m.addColumn(this.pins, this.pins.folder as GeneratedColumn<Object>);
+          await _safeAddColumn(m, pins, pins.folder as GeneratedColumn<Object>);
         }
         if (from < 6) {
           // SQLite forbids non-constant expressions (like strftime) in
@@ -68,59 +68,24 @@ class AppDatabase extends _$AppDatabase {
           } catch (_) {
             // Column may already exist if the DB was created at v6.
           }
-          await m.createTable(syncTombstones);
+          await _safeCreateTable(m, syncTombstones);
         }
         if (from < 7) {
-          await m.createTable(budgetSettings);
-          await m.createTable(budgetPlannedItems);
-          await m.createTable(budgetEntries);
+          await _safeCreateTable(m, budgetSettings);
+          await _safeCreateTable(m, budgetPlannedItems);
+          await _safeCreateTable(m, budgetEntries);
         }
         if (from < 8) {
-          await m.createTable(budgetAccounts);
-          try {
-            await m.addColumn(
-              budgetEntries,
-              budgetEntries.accountId as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
-          try {
-            await m.addColumn(
-              budgetEntries,
-              budgetEntries.tags as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
-          try {
-            await m.addColumn(
-              budgetPlannedItems,
-              budgetPlannedItems.accountId as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
-          try {
-            await m.addColumn(
-              budgetPlannedItems,
-              budgetPlannedItems.tags as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
+          await _safeCreateTable(m, budgetAccounts);
+          await _safeAddColumn(m, budgetEntries, budgetEntries.accountId as GeneratedColumn<Object>);
+          await _safeAddColumn(m, budgetEntries, budgetEntries.tags as GeneratedColumn<Object>);
+          await _safeAddColumn(m, budgetPlannedItems, budgetPlannedItems.accountId as GeneratedColumn<Object>);
+          await _safeAddColumn(m, budgetPlannedItems, budgetPlannedItems.tags as GeneratedColumn<Object>);
         }
         if (from < 9) {
-          try {
-            await m.addColumn(
-              budgetAccounts,
-              budgetAccounts.journalId as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
-          try {
-            await m.addColumn(
-              budgetEntries,
-              budgetEntries.journalId as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
-          try {
-            await m.addColumn(
-              budgetPlannedItems,
-              budgetPlannedItems.journalId as GeneratedColumn<Object>,
-            );
-          } catch (_) {}
+          await _safeAddColumn(m, budgetAccounts, budgetAccounts.journalId as GeneratedColumn<Object>);
+          await _safeAddColumn(m, budgetEntries, budgetEntries.journalId as GeneratedColumn<Object>);
+          await _safeAddColumn(m, budgetPlannedItems, budgetPlannedItems.journalId as GeneratedColumn<Object>);
         }
       },
       beforeOpen: (details) async {
@@ -133,6 +98,40 @@ class AppDatabase extends _$AppDatabase {
         await _installSyncTombstoneTriggers();
       },
     );
+  }
+
+  /// Idempotently adds a column to [table], skipping if it already exists in
+  /// SQLite (prevents `duplicate column name` crashes when upgrading existing
+  /// TestFlight/production installs).
+  Future<void> _safeAddColumn(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<Object> column,
+  ) async {
+    try {
+      final rows = await customSelect('PRAGMA table_info("${table.actualTableName}");').get();
+      final exists = rows.any((r) => r.read<String>('name') == column.$name);
+      if (exists) return;
+    } catch (_) {
+      // Fall through to try/catch addColumn
+    }
+    try {
+      await m.addColumn(table, column);
+    } catch (_) {
+      // Column already exists
+    }
+  }
+
+  /// Idempotently creates [table], ignoring if it already exists.
+  Future<void> _safeCreateTable(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+  ) async {
+    try {
+      await m.createTable(table);
+    } catch (_) {
+      // Table already exists
+    }
   }
 
   /// Installs AFTER DELETE triggers so any local deletion (including cascade deletes)
