@@ -17,19 +17,33 @@ class PinDao extends DatabaseAccessor<AppDatabase> with _$PinDaoMixin {
   }
 
   Stream<List<PinEntity>> watchAllNotes() {
-    return (select(pins)..where((t) => t.type.equals('note'))).watch();
+    return (select(pins)
+          ..where((t) =>
+              t.type.equals('note') | t.type.equals('budget_journal')))
+        .watch();
   }
 
   Future<List<PinEntity>> getAllNotes() {
-    return (select(pins)..where((t) => t.type.equals('note'))).get();
+    return (select(pins)
+          ..where((t) =>
+              t.type.equals('note') | t.type.equals('budget_journal')))
+        .get();
   }
 
   Stream<List<PinEntity>> watchUnsortedNotes() {
-    return (select(pins)..where((t) => t.boardId.isNull() & t.type.equals('note'))).watch();
+    return (select(pins)
+          ..where((t) =>
+              t.boardId.isNull() &
+              (t.type.equals('note') | t.type.equals('budget_journal'))))
+        .watch();
   }
 
   Future<List<PinEntity>> getUnsortedNotes() {
-    return (select(pins)..where((t) => t.boardId.isNull() & t.type.equals('note'))).get();
+    return (select(pins)
+          ..where((t) =>
+              t.boardId.isNull() &
+              (t.type.equals('note') | t.type.equals('budget_journal'))))
+        .get();
   }
 
   Future<PinEntity?> getPin(String id) {
@@ -41,6 +55,9 @@ class PinDao extends DatabaseAccessor<AppDatabase> with _$PinDaoMixin {
   }
 
   Future<int> insertPin(Insertable<PinEntity> pin) => into(pins).insert(pin);
+
+  Future<int> insertPinOrIgnore(Insertable<PinEntity> pin) =>
+      into(pins).insert(pin, mode: InsertMode.insertOrIgnore);
 
   Future<bool> updatePin(Insertable<PinEntity> pin) {
     return update(pins).replace(pin);

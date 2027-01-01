@@ -163,6 +163,7 @@ class MarkdownFormatter {
       final activeMarks = marks.where((m) => m.start <= start && m.end >= end).toList();
 
       TextStyle spanStyle = baseStyle;
+      final decorations = <TextDecoration>[];
       String? linkUrl;
 
       for (final mark in activeMarks) {
@@ -174,19 +175,28 @@ class MarkdownFormatter {
             spanStyle = spanStyle.copyWith(fontStyle: FontStyle.italic);
             break;
           case MarkType.underline:
-            spanStyle = spanStyle.copyWith(decoration: TextDecoration.underline);
+            decorations.add(TextDecoration.underline);
             break;
           case MarkType.strikethrough:
-            spanStyle = spanStyle.copyWith(decoration: TextDecoration.lineThrough);
+            decorations.add(TextDecoration.lineThrough);
+            break;
+          case MarkType.highlight:
+            spanStyle = spanStyle.copyWith(
+              backgroundColor: const Color(0xFFFDE047).withValues(alpha: 0.40),
+            );
             break;
           case MarkType.link:
             linkUrl = mark.href;
             spanStyle = spanStyle.copyWith(
               color: activeBlue ?? EpicordiaColors.blue600,
-              decoration: TextDecoration.underline,
             );
+            decorations.add(TextDecoration.underline);
             break;
         }
+      }
+
+      if (decorations.isNotEmpty) {
+        spanStyle = spanStyle.copyWith(decoration: TextDecoration.combine(decorations));
       }
 
       TapGestureRecognizer? recognizer;

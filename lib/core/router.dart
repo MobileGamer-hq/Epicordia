@@ -13,6 +13,7 @@ import '../presentation/screens/create_note_screen.dart';
 import '../presentation/screens/create_task_screen.dart';
 import '../presentation/screens/create_board_screen.dart';
 import '../presentation/screens/settings_screen.dart';
+import '../presentation/screens/budget_journal_screen.dart';
 import '../presentation/screens/edit_task_screen.dart';
 import '../presentation/screens/calendar_screen.dart';
 import '../presentation/screens/alarms_timers_screen.dart';
@@ -184,6 +185,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings',
         builder: (context, state) => const SettingsScreen(),
       ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/budget-journal',
+        builder: (context, state) => const BudgetJournalScreen(),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: '/budget-journal/:id',
+        builder: (context, state) => BudgetJournalScreen(
+          journalId: state.pathParameters['id']!,
+        ),
+      ),
       // Create flow
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
@@ -193,7 +206,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/create/note',
-        builder: (context, state) => const CreateNoteScreen(),
+        builder: (context, state) => CreateNoteScreen(
+          initialFolder: state.uri.queryParameters['folder'],
+        ),
       ),
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,

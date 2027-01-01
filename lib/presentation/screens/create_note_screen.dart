@@ -10,7 +10,13 @@ import '../widgets/features/note_split_container.dart';
 
 class CreateNoteScreen extends ConsumerStatefulWidget {
   final String? noteId;
-  const CreateNoteScreen({super.key, this.noteId});
+  final String? initialFolder;
+
+  const CreateNoteScreen({
+    super.key,
+    this.noteId,
+    this.initialFolder,
+  });
 
   @override
   ConsumerState<CreateNoteScreen> createState() => _CreateNoteScreenState();
@@ -36,6 +42,7 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
       ref.read(noteWorkspaceProvider.notifier).initialize(
             initialNoteId: widget.noteId,
             initialTitle: initialTitle ?? 'Untitled Note',
+            initialFolder: widget.initialFolder,
             isWideScreen: isWide,
           );
     });
@@ -92,9 +99,9 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
         final screenWidth = constraints.maxWidth;
         final isMobile = screenWidth < 768;
         final isTablet = screenWidth >= 768 && screenWidth < 1080;
-        final canSplit = screenWidth >= 880;
+        final canSplit = screenWidth >= 820;
 
-        // Wide-screen layout (Tablet & Desktop): slim integrated workspace chrome instead of heavy AppBar
+        // Wide-screen layout (Tablet & Desktop): slim integrated workspace chrome
         if (!isMobile) {
           return Scaffold(
             key: _scaffoldKey,
@@ -102,7 +109,7 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
             body: SafeArea(
               child: Column(
                 children: [
-                  // Slim 40px top workspace bar
+                  // Slim 40px top workspace bar (drag tabs to edges to split, up to 3x2)
                   Container(
                     height: 40,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -150,28 +157,24 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
                             ),
                           ),
                         ),
-                        if (canSplit)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.all(4),
-                            constraints: const BoxConstraints(),
-                            icon: Icon(
-                              workspaceState.isSplit
-                                  ? Icons.vertical_split_rounded
-                                  : Icons.vertical_split_outlined,
-                              color: workspaceState.isSplit ? activeBlue : textTertiary,
-                              size: 18,
+                        if (workspaceState.isSplit) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: activeBlue.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
                             ),
-                            tooltip: workspaceState.isSplit ? 'Close Split View' : 'Split Editor Right',
-                            onPressed: () {
-                              if (workspaceState.isSplit) {
-                                notifier.closeSplit();
-                              } else {
-                                notifier.splitPane();
-                              }
-                            },
+                            child: Text(
+                              '${workspaceState.totalPaneCount}/6 panes',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: activeBlue,
+                              ),
+                            ),
                           ),
-                        const SizedBox(width: 8),
+                          const SizedBox(width: 8),
+                        ],
                         TextButton(
                           onPressed: () => _exitWorkspace(context),
                           style: TextButton.styleFrom(
@@ -191,7 +194,7 @@ class _CreateNoteScreenState extends ConsumerState<CreateNoteScreen> {
                       ],
                     ),
                   ),
-                  // Main workspace body: Sidebar + Split/Tabbed Editor
+                  // Main workspace body: Sidebar + VS Code 3x2 Drag-to-Split Editor Grid
                   Expanded(
                     child: Row(
                       children: [

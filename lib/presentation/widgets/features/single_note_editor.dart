@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
-import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../../core/app_lock_provider.dart';
 import '../../../core/feedback_service.dart';
 import '../../../data/database/database.dart';
@@ -10,11 +9,11 @@ import '../../../data/repository/pin_repository.dart';
 import '../../../data/repository/board_repository.dart';
 import '../../../domain/models/note_model.dart';
 import '../../../domain/state/note_folders_provider.dart';
+import '../../../domain/state/note_tags_provider.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/markdown_text_editing_controller.dart';
 import '../../../data/providers.dart';
 import '../../screens/pin_lock_screen.dart';
-import '../core/link_preview_dialog.dart';
 import 'pen_drawing_overlay.dart';
 
 class SingleNoteEditor extends ConsumerStatefulWidget {
@@ -49,7 +48,6 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
   NoteDrawingData _drawingData = const NoteDrawingData();
   bool _isPenModeActive = false;
   bool _isStylusOnlyMode = false;
-  bool _isPreviewMode = false;
 
   PenTool _selectedPenTool = PenTool.pen;
   String _selectedPenColor = '#16181C';
@@ -65,13 +63,45 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
   int _wordCount = 0;
 
   DateTime _entryDate = DateTime.now();
-  String _selectedTag = 'Journal';
+  List<String> _selectedTags = ['Journal'];
   String? _selectedFolder;
   bool _isLocked = false;
   String? _selectedBoardId;
   String? _selectedBoardTitle;
 
-  static const _availableTags = ['Journal', 'Idea', 'Task', 'Personal', 'Work'];
+  static const List<String> _monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  String _formatReadableDate(DateTime dt) {
+    return '${_monthNames[dt.month - 1]} ${dt.day}, ${dt.year}';
+  }
+
+  List<String> _parseTagsString(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return ['Journal'];
+    final parts = raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? ['Journal'] : parts;
+  }
+
+  String get _serializedTags => _selectedTags.join(', ');
+
+  bool get _isJournalNote =>
+      _selectedTags.any((t) => t.toLowerCase() == 'journal');
 
   @override
   void initState() {
@@ -83,6 +113,13 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
       _isLoadingNote = true;
       _loadExistingNote();
     } else {
+      // Automatically insert today's date heading for brand-new Journal notes
+      if (_isJournalNote) {
+        final dateHeader = '### ${_formatReadableDate(DateTime.now())}\n\n';
+        _bodyController.text = dateHeader;
+        _bodyController.selection = TextSelection.collapsed(offset: dateHeader.length);
+        _wordCount = _computeWordCount(dateHeader);
+      }
       _titleController.addListener(_onTitleChanged);
       _bodyController.addListener(_onBodyChanged);
     }
@@ -108,10 +145,16 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
         _selectedBoardId = null;
         _selectedBoardTitle = null;
         _selectedFolder = widget.initialFolder;
+        _selectedTags = ['Journal'];
         _isLocked = false;
-        _wordCount = 0;
         _saveStatus = 'Saved';
         _isLoadingNote = false;
+
+        final dateHeader = '### ${_formatReadableDate(DateTime.now())}\n\n';
+        _bodyController.text = dateHeader;
+        _bodyController.selection = TextSelection.collapsed(offset: dateHeader.length);
+        _wordCount = _computeWordCount(dateHeader);
+
         _titleController.addListener(_onTitleChanged);
         _bodyController.addListener(_onBodyChanged);
       }
@@ -135,6 +178,79 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
       setState(() => _wordCount = count);
     }
     _triggerAutoSave();
+  }
+
+  /// Wraps the current text selection with [prefix] and [suffix] (e.g. `**`, `==`, `<u>`/`</u>`).
+  void _wrapSelection(String prefix, String suffix, {String placeholder = 'text'}) {
+    final text = _bodyController.text;
+    final sel = _bodyController.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+
+    final selected = start < end ? text.substring(start, end) : '';
+    final inner = selected.isNotEmpty ? selected : placeholder;
+
+    // If already wrapped with the same tokens, unwrap cleanly
+    if (selected.startsWith(prefix) &&
+        selected.endsWith(suffix) &&
+        selected.length >= prefix.length + suffix.length) {
+      final unwrapped =
+          selected.substring(prefix.length, selected.length - suffix.length);
+      final nextText = text.replaceRange(start, end, unwrapped);
+      _bodyController.value = TextEditingValue(
+        text: nextText,
+        selection: TextSelection(
+          baseOffset: start,
+          extentOffset: start + unwrapped.length,
+        ),
+      );
+      _bodyFocusNode.requestFocus();
+      return;
+    }
+
+    final replacement = '$prefix$inner$suffix';
+    final nextText = text.replaceRange(start, end, replacement);
+    _bodyController.value = TextEditingValue(
+      text: nextText,
+      selection: selected.isNotEmpty
+          ? TextSelection.collapsed(offset: start + replacement.length)
+          : TextSelection(
+              baseOffset: start + prefix.length,
+              extentOffset: start + prefix.length + inner.length,
+            ),
+    );
+    _bodyFocusNode.requestFocus();
+  }
+
+  /// Prepends a line-level markdown prefix (`# `, `- `, `[ ] `) to the current line.
+  void _insertLinePrefix(String prefix) {
+    final text = _bodyController.text;
+    final sel = _bodyController.selection;
+    final cursor = sel.isValid ? sel.start : text.length;
+
+    final lineStart = cursor == 0 ? 0 : text.lastIndexOf('\n', cursor - 1) + 1;
+    final nextText = text.replaceRange(lineStart, lineStart, prefix);
+    _bodyController.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: cursor + prefix.length),
+    );
+    _bodyFocusNode.requestFocus();
+  }
+
+  /// Inserts the current formatted date at the cursor position.
+  void _insertCurrentDate() {
+    final text = _bodyController.text;
+    final sel = _bodyController.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+
+    final dateText = _formatReadableDate(DateTime.now());
+    final nextText = text.replaceRange(start, end, dateText);
+    _bodyController.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + dateText.length),
+    );
+    _bodyFocusNode.requestFocus();
   }
 
   void _onPenStrokesChanged(List<PenStroke> newStrokes) {
@@ -224,7 +340,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
       setState(() {
         _existingNote = note;
         _drawingData = payload.drawing;
-        _selectedTag = note.tags ?? 'Journal';
+        _selectedTags = _parseTagsString(note.tags);
         _selectedFolder = note.folder;
         _isLocked = note.isLocked;
         _entryDate = note.entryDate ?? note.createdAt;
@@ -244,7 +360,6 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
   Future<void> _handleToggleLock() async {
     final appLock = ref.read(appLockProvider);
     if (!_isLocked) {
-      // Lock this individual note (create a PIN without forcing full-app lock if none exists)
       if (!appLock.hasPin) {
         final created = await PinLockScreen.showCreate(context, enableAppLock: false);
         if (created != true || !mounted) return;
@@ -254,13 +369,11 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
         _saveStatus = 'Saving...';
       });
       await _autoSave();
-      // Keep it readable while actively editing, or user can re-lock from menu
       ref.read(unlockedNoteIdsProvider.notifier).markUnlocked(_currentNoteId);
       if (mounted) {
         FeedbackService.showSuccess('Note locked with PIN', context: context);
       }
     } else {
-      // Unlocking removes the lock after PIN verification
       if (appLock.hasPin) {
         final verified = await PinLockScreen.showVerify(context);
         if (verified != true || !mounted) return;
@@ -287,6 +400,196 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
     if (verified == true && mounted) {
       ref.read(unlockedNoteIdsProvider.notifier).markUnlocked(_currentNoteId);
     }
+  }
+
+  void _showTagsPickerModal() {
+    final newTagController = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+            final cardBg = isDark ? EpicordiaColors.surfaceCardDark : EpicordiaColors.surfaceCardLight;
+            final borderClr = isDark ? EpicordiaColors.borderSubtleDark : EpicordiaColors.borderSubtleLight;
+            final textPrimary = isDark ? EpicordiaColors.textPrimaryDark : EpicordiaColors.textPrimaryLight;
+            final textSecondary = isDark ? EpicordiaColors.textSecondaryDark : EpicordiaColors.textSecondaryLight;
+            final activeBlue = isDark ? EpicordiaColors.blue400 : EpicordiaColors.blue600;
+
+            final allTags = ref.watch(noteTagsProvider);
+
+            void toggleTag(String tag) {
+              final next = List<String>.from(_selectedTags);
+              if (next.contains(tag)) {
+                if (next.length > 1) {
+                  next.remove(tag);
+                }
+              } else {
+                next.add(tag);
+              }
+              setState(() {
+                _selectedTags = next;
+                _saveStatus = 'Saving...';
+              });
+              setModalState(() {});
+              // If user just tagged a brand-new empty note as Journal, auto-insert today's date
+              if (tag.toLowerCase() == 'journal' &&
+                  _bodyController.text.trim().isEmpty) {
+                final dateHeader = '### ${_formatReadableDate(DateTime.now())}\n\n';
+                _bodyController.text = dateHeader;
+                _bodyController.selection =
+                    TextSelection.collapsed(offset: dateHeader.length);
+              }
+              _triggerAutoSave();
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  border: Border.all(color: borderClr, width: 1.5),
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: borderClr,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Icon(Icons.tag_rounded, color: activeBlue, size: 22),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Manage Tags',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textPrimary),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Select one or more tags for this note, or create new custom tags.',
+                      style: TextStyle(fontSize: 12, color: textSecondary),
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: allTags.map((tag) {
+                        final selected = _selectedTags.contains(tag);
+                        final isCustom = !NoteTagsNotifier.defaultTags.contains(tag);
+                        return FilterChip(
+                          label: Text(tag),
+                          selected: selected,
+                          selectedColor: activeBlue.withValues(alpha: 0.18),
+                          checkmarkColor: activeBlue,
+                          side: BorderSide(color: selected ? activeBlue : borderClr),
+                          labelStyle: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected ? activeBlue : textPrimary,
+                          ),
+                          deleteIcon: isCustom
+                              ? Icon(Icons.close, size: 14, color: textSecondary)
+                              : null,
+                          onDeleted: isCustom
+                              ? () async {
+                                  await ref.read(noteTagsProvider.notifier).removeCustomTag(tag);
+                                  if (_selectedTags.contains(tag) && _selectedTags.length > 1) {
+                                    setState(() => _selectedTags.remove(tag));
+                                    _triggerAutoSave();
+                                  }
+                                  setModalState(() {});
+                                }
+                              : null,
+                          onSelected: (_) => toggleTag(tag),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? EpicordiaColors.surfaceSunkenDark
+                                  : EpicordiaColors.surfaceSunkenLight,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: borderClr),
+                            ),
+                            child: TextField(
+                              controller: newTagController,
+                              style: TextStyle(fontSize: 13, color: textPrimary),
+                              decoration: InputDecoration(
+                                hintText: 'New tag name (e.g. Study, Health)...',
+                                hintStyle: TextStyle(fontSize: 12, color: textSecondary),
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                isDense: true,
+                              ),
+                              onSubmitted: (val) async {
+                                final added = await ref.read(noteTagsProvider.notifier).addTag(val);
+                                if (added != null) {
+                                  newTagController.clear();
+                                  if (!_selectedTags.contains(added)) {
+                                    toggleTag(added);
+                                  } else {
+                                    setModalState(() {});
+                                  }
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: activeBlue,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Add'),
+                          onPressed: () async {
+                            final added = await ref
+                                .read(noteTagsProvider.notifier)
+                                .addTag(newTagController.text);
+                            if (added != null) {
+                              newTagController.clear();
+                              if (!_selectedTags.contains(added)) {
+                                toggleTag(added);
+                              } else {
+                                setModalState(() {});
+                              }
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   void _showBoardPickerModal() {
@@ -623,7 +926,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
       if (_existingNote != null) {
         final updatedPin = _existingNote!.copyWith(
           content: drift.Value(contentJson),
-          tags: drift.Value(_selectedTag),
+          tags: drift.Value(_serializedTags),
           folder: drift.Value(_selectedFolder),
           isLocked: _isLocked,
           entryDate: drift.Value(_entryDate),
@@ -642,7 +945,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
         boardId: drift.Value(_selectedBoardId),
         type: 'note',
         content: drift.Value(contentJson),
-        tags: drift.Value(_selectedTag),
+        tags: drift.Value(_serializedTags),
         folder: drift.Value(_selectedFolder),
         isLocked: drift.Value(_isLocked),
         entryDate: drift.Value(_entryDate),
@@ -781,18 +1084,18 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWidePane = constraints.maxWidth >= 600;
-        final horizontalPad = isWidePane ? 36.0 : 18.0;
+        final isWidePane = constraints.maxWidth >= 560;
+        final horizontalPad = isWidePane ? 34.0 : 18.0;
 
         return Container(
           color: bgApp,
           child: Column(
             children: [
-              // 1. Clean, Minimal Single-Row Utility Strip
+              // 1. Unified Metadata & Live Formatting Toolbar
               if (widget.showAppBarControls)
                 Container(
                   height: 38,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(color: borderClr.withValues(alpha: 0.55)),
@@ -800,7 +1103,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                   ),
                   child: Row(
                     children: [
-                      // Subtle metadata chips (Folder, Tag, Date)
+                      // Left: Folder, Multi-Tags, Date, Formatting tools
                       Expanded(
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
@@ -810,115 +1113,100 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                                 icon: _selectedFolder != null
                                     ? Icons.folder_rounded
                                     : Icons.folder_outlined,
-                                label: _selectedFolder ?? 'Add folder',
+                                label: _selectedFolder ?? 'Folder',
                                 isActive: _selectedFolder != null,
                                 activeColor: activeBlue,
                                 textColor: textSecondary,
                                 onTap: _showFolderPickerModal,
                               ),
-                              const SizedBox(width: 6),
-                              PopupMenuButton<String>(
-                                tooltip: 'Select Tag',
-                                onSelected: (tag) {
-                                  setState(() {
-                                    _selectedTag = tag;
-                                    _saveStatus = 'Saving...';
-                                  });
-                                  _autoSave();
-                                },
-                                itemBuilder: (ctx) => _availableTags
-                                    .map(
-                                      (tag) => PopupMenuItem<String>(
-                                        value: tag,
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.tag_rounded,
-                                              size: 14,
-                                              color: _selectedTag == tag ? activeBlue : textTertiary,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              tag,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: _selectedTag == tag
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w400,
-                                                color: _selectedTag == tag ? activeBlue : textPrimary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                child: _SubtleMetaPill(
-                                  icon: Icons.tag_rounded,
-                                  label: _selectedTag,
-                                  isActive: true,
-                                  activeColor: activeBlue,
-                                  textColor: textSecondary,
+                              const SizedBox(width: 4),
+                              // Tags pills (tap to add/manage multiple custom tags)
+                              ..._selectedTags.map(
+                                (tag) => Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: _SubtleMetaPill(
+                                    icon: Icons.tag_rounded,
+                                    label: tag,
+                                    isActive: true,
+                                    activeColor: activeBlue,
+                                    textColor: textSecondary,
+                                    onTap: _showTagsPickerModal,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
                               _SubtleMetaPill(
-                                icon: Icons.calendar_today_outlined,
-                                label: formattedDate,
+                                icon: Icons.add_rounded,
+                                label: 'Tag',
+                                isActive: false,
+                                activeColor: activeBlue,
+                                textColor: textTertiary,
+                                onTap: _showTagsPickerModal,
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                width: 1,
+                                height: 16,
+                                color: borderClr.withValues(alpha: 0.8),
+                              ),
+                              const SizedBox(width: 6),
+                              // Compact Inline Formatting Buttons (Bold, Italic, Underline, Highlight, Insert Date)
+                              _FormatIconButton(
+                                icon: Icons.format_bold_rounded,
+                                tooltip: 'Bold (**text**)',
+                                color: textSecondary,
+                                onTap: () => _wrapSelection('**', '**', placeholder: 'bold'),
+                              ),
+                              _FormatIconButton(
+                                icon: Icons.format_italic_rounded,
+                                tooltip: 'Italic (*text*)',
+                                color: textSecondary,
+                                onTap: () => _wrapSelection('*', '*', placeholder: 'italic'),
+                              ),
+                              _FormatIconButton(
+                                icon: Icons.format_underlined_rounded,
+                                tooltip: 'Underline (<u>text</u>)',
+                                color: textSecondary,
+                                onTap: () => _wrapSelection('<u>', '</u>', placeholder: 'underlined'),
+                              ),
+                              _FormatIconButton(
+                                icon: Icons.border_color_rounded,
+                                tooltip: 'Highlight (==text==)',
+                                color: isDark ? const Color(0xFFFACC15) : const Color(0xFFCA8A04),
+                                onTap: () => _wrapSelection('==', '==', placeholder: 'highlight'),
+                              ),
+                              _FormatIconButton(
+                                icon: Icons.title_rounded,
+                                tooltip: 'Heading (# )',
+                                color: textSecondary,
+                                onTap: () => _insertLinePrefix('## '),
+                              ),
+                              _FormatIconButton(
+                                icon: Icons.format_list_bulleted_rounded,
+                                tooltip: 'Bullet List (- )',
+                                color: textSecondary,
+                                onTap: () => _insertLinePrefix('- '),
+                              ),
+                              _FormatIconButton(
+                                icon: Icons.checklist_rounded,
+                                tooltip: 'Checklist ([ ] )',
+                                color: textSecondary,
+                                onTap: () => _insertLinePrefix('[ ] '),
+                              ),
+                              const SizedBox(width: 4),
+                              _SubtleMetaPill(
+                                icon: Icons.today_rounded,
+                                label: 'Insert Date',
                                 isActive: false,
                                 activeColor: activeBlue,
                                 textColor: textSecondary,
-                                onTap: () async {
-                                  final picked = await showDatePicker(
-                                    context: context,
-                                    initialDate: _entryDate,
-                                    firstDate: DateTime(2020),
-                                    lastDate: DateTime(2100),
-                                  );
-                                  if (picked != null) {
-                                    setState(() {
-                                      _entryDate = picked;
-                                      _saveStatus = 'Saving...';
-                                    });
-                                    _autoSave();
-                                  }
-                                },
+                                onTap: _insertCurrentDate,
                               ),
-                              if (_selectedBoardTitle != null) ...[
-                                const SizedBox(width: 6),
-                                _SubtleMetaPill(
-                                  icon: Icons.push_pin_rounded,
-                                  label: _selectedBoardTitle!,
-                                  isActive: true,
-                                  activeColor: activeBlue,
-                                  textColor: textSecondary,
-                                  onTap: _showBoardPickerModal,
-                                ),
-                              ],
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      // Minimal right controls: Preview, Pen, Lock badge, Overflow (...)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(4),
-                        constraints: const BoxConstraints(),
-                        icon: Icon(
-                          _isPreviewMode ? Icons.edit_outlined : Icons.visibility_outlined,
-                          color: _isPreviewMode ? activeBlue : textTertiary,
-                          size: 18,
-                        ),
-                        tooltip: _isPreviewMode ? 'Switch to Editor' : 'Preview Markdown',
-                        onPressed: () {
-                          setState(() {
-                            _isPreviewMode = !_isPreviewMode;
-                            if (_isPreviewMode) _isPenModeActive = false;
-                          });
-                        },
-                      ),
                       const SizedBox(width: 6),
+                      // Right: Pen mode, Lock, Overflow (...)
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.all(4),
@@ -932,11 +1220,10 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                         onPressed: () {
                           setState(() {
                             _isPenModeActive = !_isPenModeActive;
-                            if (_isPenModeActive) _isPreviewMode = false;
                           });
                         },
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.all(4),
@@ -949,8 +1236,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                         tooltip: _isLocked ? 'Unlock Note' : 'Lock Note with PIN',
                         onPressed: _handleToggleLock,
                       ),
-                      const SizedBox(width: 4),
-                      // Overflow (...) menu inspired by Super Notes
+                      const SizedBox(width: 2),
                       PopupMenuButton<String>(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
@@ -962,20 +1248,51 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                             _showBoardPickerModal();
                           } else if (val == 'folder') {
                             _showFolderPickerModal();
+                          } else if (val == 'tags') {
+                            _showTagsPickerModal();
+                          } else if (val == 'entry_date') {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: _entryDate,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null) {
+                              setState(() {
+                                _entryDate = picked;
+                                _saveStatus = 'Saving...';
+                              });
+                              _autoSave();
+                            }
                           } else if (val == 'lock') {
                             await _handleToggleLock();
                           } else if (val == 'lock_now') {
                             ref.read(unlockedNoteIdsProvider.notifier).lockNote(_currentNoteId);
-                          } else if (val == 'preview') {
-                            setState(() {
-                              _isPreviewMode = !_isPreviewMode;
-                              if (_isPreviewMode) _isPenModeActive = false;
-                            });
                           } else if (val == 'delete') {
                             await _delete();
                           }
                         },
                         itemBuilder: (ctx) => [
+                          PopupMenuItem(
+                            value: 'entry_date',
+                            child: Row(
+                              children: [
+                                const Icon(Icons.calendar_today_outlined, size: 16),
+                                const SizedBox(width: 10),
+                                Text('Entry Date ($formattedDate)', style: const TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'tags',
+                            child: const Row(
+                              children: [
+                                Icon(Icons.tag_rounded, size: 16),
+                                SizedBox(width: 10),
+                                Text('Manage Tags', style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
                           PopupMenuItem(
                             value: 'pin',
                             child: Row(
@@ -1009,20 +1326,6 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                                       : 'Move to Folder',
                                   style: const TextStyle(fontSize: 13),
                                 ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'preview',
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _isPreviewMode ? Icons.check_box : Icons.check_box_outline_blank,
-                                  size: 16,
-                                  color: _isPreviewMode ? activeBlue : null,
-                                ),
-                                const SizedBox(width: 10),
-                                const Text('Markdown Preview', style: TextStyle(fontSize: 13)),
                               ],
                             ),
                           ),
@@ -1077,7 +1380,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                   ),
                 ),
 
-              // 2. Centered, Airy Reading/Writing Canvas
+              // 2. Centered, Airy Live-Formatted Writing Canvas
               Expanded(
                 child: Align(
                   alignment: Alignment.topCenter,
@@ -1090,122 +1393,74 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                         Padding(
                           padding: EdgeInsets.fromLTRB(
                             horizontalPad,
-                            isWidePane ? 28 : 16,
+                            isWidePane ? 24 : 14,
                             horizontalPad,
-                            10,
+                            8,
                           ),
-                          child: _isPreviewMode
-                              ? Text(
-                                  displayTitle,
+                          child: TextField(
+                            controller: _titleController,
+                            style: TextStyle(
+                              fontSize: isWidePane ? 28 : 23,
+                              fontWeight: FontWeight.w800,
+                              color: textPrimary,
+                              letterSpacing: -0.5,
+                              height: 1.2,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Untitled Note',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                              hintStyle: TextStyle(
+                                fontSize: isWidePane ? 28 : 23,
+                                fontWeight: FontWeight.w800,
+                                color: textTertiary.withValues(alpha: 0.6),
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        // Live-Formatted Body Editor & Pen Drawing Overlay
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: TextField(
+                                  controller: _bodyController,
+                                  focusNode: _bodyFocusNode,
+                                  maxLines: null,
+                                  expands: true,
+                                  textAlignVertical: TextAlignVertical.top,
                                   style: TextStyle(
-                                    fontSize: isWidePane ? 30 : 24,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
                                     color: textPrimary,
-                                    letterSpacing: -0.6,
-                                    height: 1.2,
-                                  ),
-                                )
-                              : TextField(
-                                  controller: _titleController,
-                                  style: TextStyle(
-                                    fontSize: isWidePane ? 30 : 24,
-                                    fontWeight: FontWeight.w800,
-                                    color: textPrimary,
-                                    letterSpacing: -0.6,
-                                    height: 1.2,
+                                    height: 1.7,
                                   ),
                                   decoration: InputDecoration(
-                                    hintText: 'Untitled Note',
+                                    hintText:
+                                        'Start writing... (supports **bold**, *italic*, ==highlight==, <u>underline</u>, # heading)',
                                     border: InputBorder.none,
                                     enabledBorder: InputBorder.none,
                                     focusedBorder: InputBorder.none,
                                     filled: false,
-                                    isDense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    hintStyle: TextStyle(
-                                      fontSize: isWidePane ? 30 : 24,
-                                      fontWeight: FontWeight.w800,
-                                      color: textTertiary.withValues(alpha: 0.6),
-                                      letterSpacing: -0.6,
+                                    contentPadding: EdgeInsets.fromLTRB(
+                                      horizontalPad,
+                                      6,
+                                      horizontalPad,
+                                      40,
                                     ),
-                                  ),
-                                ),
-                        ),
-
-                        // Body Editor & Pen Drawing Overlay
-                        Expanded(
-                          child: Stack(
-                            children: [
-                              if (_isPreviewMode)
-                                Positioned.fill(
-                                  child: SingleChildScrollView(
-                                    padding: EdgeInsets.fromLTRB(horizontalPad, 6, horizontalPad, 40),
-                                    child: _bodyController.text.trim().isEmpty
-                                        ? Text(
-                                            'Empty note',
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              fontStyle: FontStyle.italic,
-                                              color: textTertiary,
-                                              height: 1.7,
-                                            ),
-                                          )
-                                        : MarkdownBody(
-                                            data: _bodyController.text,
-                                            selectable: true,
-                                            styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-                                              p: TextStyle(fontSize: 16, height: 1.7, color: textPrimary),
-                                              h1: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: textPrimary),
-                                              h2: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: textPrimary),
-                                              h3: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: textPrimary),
-                                              listBullet: TextStyle(fontSize: 16, color: textPrimary),
-                                              blockquote: TextStyle(
-                                                fontSize: 15,
-                                                fontStyle: FontStyle.italic,
-                                                color: textSecondary,
-                                              ),
-                                            ),
-                                            onTapLink: (text, href, title) {
-                                              if (href != null) {
-                                                LinkPreviewDialog.show(context, text, href);
-                                              }
-                                            },
-                                          ),
-                                  ),
-                                )
-                              else
-                                Positioned.fill(
-                                  child: TextField(
-                                    controller: _bodyController,
-                                    focusNode: _bodyFocusNode,
-                                    maxLines: null,
-                                    expands: true,
-                                    textAlignVertical: TextAlignVertical.top,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      color: textPrimary,
+                                    hintStyle: TextStyle(
+                                      fontSize: 15,
+                                      color: textTertiary.withValues(alpha: 0.6),
                                       height: 1.7,
                                     ),
-                                    decoration: InputDecoration(
-                                      hintText: 'Start writing...',
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      filled: false,
-                                      contentPadding: EdgeInsets.fromLTRB(
-                                        horizontalPad,
-                                        6,
-                                        horizontalPad,
-                                        40,
-                                      ),
-                                      hintStyle: TextStyle(
-                                        fontSize: 16,
-                                        color: textTertiary.withValues(alpha: 0.65),
-                                        height: 1.7,
-                                      ),
-                                    ),
                                   ),
                                 ),
+                              ),
                               Positioned.fill(
                                 child: PenDrawingOverlay(
                                   strokes: _drawingData.strokes,
@@ -1270,7 +1525,7 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
                   ),
                 ),
 
-              // 4. Minimal Bottom Breadcrumb & Status Bar (Super Notes style)
+              // 4. Minimal Bottom Breadcrumb & Status Bar
               Container(
                 height: 30,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1346,6 +1601,35 @@ class _SingleNoteEditorState extends ConsumerState<SingleNoteEditor> {
   }
 }
 
+class _FormatIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _FormatIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(5),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          child: Icon(icon, size: 16, color: color),
+        ),
+      ),
+    );
+  }
+}
+
 class _SubtleMetaPill extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -1366,7 +1650,7 @@ class _SubtleMetaPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final content = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
       decoration: BoxDecoration(
         color: isActive ? activeColor.withValues(alpha: 0.10) : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
@@ -1379,7 +1663,7 @@ class _SubtleMetaPill extends StatelessWidget {
             size: 12.5,
             color: isActive ? activeColor : textColor.withValues(alpha: 0.8),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Text(
             label,
             style: TextStyle(

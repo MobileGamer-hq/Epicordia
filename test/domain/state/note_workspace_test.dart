@@ -103,5 +103,69 @@ void main() {
       notifier.toggleSidebar();
       expect(container.read(noteWorkspaceProvider).isSidebarOpen, true);
     });
+
+    test('drag-to-split enforces max 3 horizontal columns and 2 vertical rows (6 panes max)', () {
+      final notifier = container.read(noteWorkspaceProvider.notifier);
+      notifier.initialize(initialNoteId: 'n1', initialTitle: 'Note 1');
+      notifier.openNote('n2', title: 'Note 2');
+      notifier.openNote('n3', title: 'Note 3');
+      notifier.openNote('n4', title: 'Note 4');
+
+      // Split right twice -> 3 columns
+      expect(
+        notifier.dropTabOnPane(
+          sourcePaneId: 'pane_0',
+          tabIndex: 3,
+          targetPaneId: 'pane_0',
+          zone: SplitDropZone.right,
+        ),
+        true,
+      );
+      expect(
+        notifier.dropTabOnPane(
+          sourcePaneId: 'pane_0',
+          tabIndex: 2,
+          targetPaneId: 'pane_0',
+          zone: SplitDropZone.right,
+        ),
+        true,
+      );
+      expect(container.read(noteWorkspaceProvider).grid.length, 3);
+
+      // 4th horizontal split should be blocked
+      expect(
+        notifier.dropTabOnPane(
+          sourcePaneId: 'pane_0',
+          tabIndex: 1,
+          targetPaneId: 'pane_0',
+          zone: SplitDropZone.right,
+        ),
+        false,
+      );
+
+      // Vertical split inside column 0 should succeed (2 rows)
+      expect(
+        notifier.dropTabOnPane(
+          sourcePaneId: 'pane_0',
+          tabIndex: 1,
+          targetPaneId: 'pane_0',
+          zone: SplitDropZone.bottom,
+        ),
+        true,
+      );
+      expect(container.read(noteWorkspaceProvider).grid[0].length, 2);
+
+      // 3rd vertical split in column 0 should be blocked
+      notifier.openNote('n5', title: 'Note 5', targetPaneId: 'pane_0');
+      expect(
+        notifier.dropTabOnPane(
+          sourcePaneId: 'pane_0',
+          tabIndex: 1,
+          targetPaneId: 'pane_0',
+          zone: SplitDropZone.bottom,
+        ),
+        false,
+      );
+    });
   });
 }

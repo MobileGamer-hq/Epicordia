@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/repository/pin_repository.dart';
 import '../../data/repository/board_repository.dart';
+import '../../data/repository/budget_repository.dart';
 import '../../data/database/database.dart';
 import '../../domain/models/note_model.dart';
 import '../../core/cloud_sync_provider.dart';
 import '../../domain/state/note_folders_provider.dart';
-import '../../domain/state/note_workspace_provider.dart';
 import '../widgets/core/epicordia_folder_artwork.dart';
 import '../widgets/core/interactive_note_card.dart';
 import '../../core/theme.dart';
@@ -35,6 +35,9 @@ class _NotesTabState extends ConsumerState<NotesTab> {
     _searchController.addListener(() {
       setState(() {});
     });
+    Future.microtask(
+      () => ref.read(budgetRepositoryProvider).ensureSeeded(),
+    );
   }
 
   @override
@@ -165,10 +168,16 @@ class _NotesTabState extends ConsumerState<NotesTab> {
   }
 
   void _createNewNoteInCurrentFolder() {
-    if (_currentFolderPath != null) {
-      ref.read(noteWorkspaceProvider.notifier).openNewNote(folder: _currentFolderPath);
+    if (_currentFolderPath != null && _currentFolderPath!.isNotEmpty) {
+      context.push(
+        Uri(
+          path: '/create/note',
+          queryParameters: {'folder': _currentFolderPath!},
+        ).toString(),
+      );
+    } else {
+      context.push('/create/note');
     }
-    context.push('/create/note');
   }
 
   @override

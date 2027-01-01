@@ -1,9 +1,20 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
-/// A custom TextEditingController that styles Markdown syntax in real-time
-/// within a standard TextField, making headings, bold text, lists, and quotes
-/// visually formatted without raw unstyled token clutter.
+/// Obsidian-style "Live Preview" [TextEditingController].
+///
+/// Formats Markdown in real time as the user types:
+/// - **Non-active tokens / lines**: Markdown delimiters (`# `, `**`, `*`, `~~`,
+///   `==`, `<u>`/`</u>`, `++`, `` ` ``) are visually collapsed while preserving
+///   exact string offsets so cursor positioning & selection stay 100% accurate.
+/// - **Active token where the cursor sits**: Delimiters gently appear dimmed so
+///   the user can edit formatting effortlessly.
+///
+/// Supports: Headings (`#`–`######`), Bold (`**text**`), Italic (`*text*`),
+/// Underline (`<u>text</u>` or `++text++`), Highlight (`==text==`),
+/// Strikethrough (`~~text~~`), Inline Code (`` `code` ``), Links (`[label](url)`),
+/// Bullets (`-`, `*`, `+`), Numbered lists (`1.`), Checklists (`[ ]`, `[x]`),
+/// and Blockquotes (`>`).
 class MarkdownTextEditingController extends TextEditingController {
   MarkdownTextEditingController({super.text});
 
@@ -17,24 +28,59 @@ class MarkdownTextEditingController extends TextEditingController {
     final baseStyle = style ??
         TextStyle(
           fontSize: 16,
-          height: 1.6,
+          height: 1.7,
           color: isDark ? EpicordiaColors.textPrimaryDark : EpicordiaColors.textPrimaryLight,
         );
 
-    final activeBlue = isDark ? EpicordiaColors.blue300 : EpicordiaColors.blue600;
-    final syntaxColor = (baseStyle.color ?? Colors.grey).withValues(alpha: 0.35);
+    final activeBlue = isDark ? EpicordiaColors.blue400 : EpicordiaColors.blue600;
+    final syntaxColor = (baseStyle.color ?? Colors.grey).withValues(alpha: 0.32);
+    final hiddenSyntaxStyle = baseStyle.copyWith(
+      color: Colors.transparent,
+      fontSize: 0.01,
+      letterSpacing: 0,
+    );
+    final highlightBg = isDark
+        ? const Color(0xFFFACC15).withValues(alpha: 0.30)
+        : const Color(0xFFFDE047).withValues(alpha: 0.55);
+    final codeBg = isDark
+        ? EpicordiaColors.surfaceCardDark
+        : EpicordiaColors.surfaceSunkenLight;
 
     if (text.isEmpty) {
       return TextSpan(style: baseStyle, text: '');
     }
 
+    final selStart = selection.isValid ? selection.start : -1;
+    final selEnd = selection.isValid ? selection.end : -1;
+
     final lines = text.split('\n');
     final lineSpans = <TextSpan>[];
+    int offset = 0;
 
     for (int i = 0; i < lines.length; i++) {
       final line = lines[i];
-      lineSpans.add(_formatLine(line, baseStyle, activeBlue, syntaxColor));
+      final lineStart = offset;
+      final lineEnd = offset + line.length;
+      final isCursorOnLine =
+          selStart != -1 && selEnd >= lineStart && selStart <= lineEnd;
 
+      lineSpans.add(
+        _formatLine(
+          line: line,
+          lineStart: lineStart,
+          selStart: selStart,
+          selEnd: selEnd,
+          isCursorOnLine: isCursorOnLine,
+          baseStyle: baseStyle,
+          activeBlue: activeBlue,
+          syntaxColor: syntaxColor,
+          hiddenSyntaxStyle: hiddenSyntaxStyle,
+          highlightBg: highlightBg,
+          codeBg: codeBg,
+        ),
+      );
+
+      offset = lineEnd + 1; // +1 for '\n'
       if (i < lines.length - 1) {
         lineSpans.add(const TextSpan(text: '\n'));
       }
@@ -43,26 +89,34 @@ class MarkdownTextEditingController extends TextEditingController {
     return TextSpan(style: baseStyle, children: lineSpans);
   }
 
-  TextSpan _formatLine(
-    String line,
-    TextStyle baseStyle,
-    Color activeBlue,
-    Color syntaxColor,
-  ) {
+  TextSpan _formatLine({
+    required String line,
+    required int lineStart,
+    required int selStart,
+    required int selEnd,
+    required bool isCursorOnLine,
+    required TextStyle baseStyle,
+    required Color activeBlue,
+    required Color syntaxColor,
+    required TextStyle hiddenSyntaxStyle,
+    required Color highlightBg,
+    required Color codeBg,
+  }) {
     if (line.isEmpty) {
       return TextSpan(text: '', style: baseStyle);
     }
 
-    // 1. Headings (# Heading, ## Heading, ### Heading)
+    // 1. Headings (# Heading .. ###### Heading)
     final headingMatch = RegExp(r'^(#{1,6})(\s+)(.*)$').firstMatch(line);
     if (headingMatch != null) {
       final hashes = headingMatch.group(1)!;
       final space = headingMatch.group(2)!;
       final content = headingMatch.group(3)!;
+      final prefixLen = hashes.length + space.length;
 
       final double scale = switch (hashes.length) {
-        1 => 1.45,
-        2 => 1.30,
+        1 => 1.48,
+        2 => 1.32,
         3 => 1.18,
         _ => 1.10,
       };
@@ -70,15 +124,29 @@ class MarkdownTextEditingController extends TextEditingController {
       final headingStyle = baseStyle.copyWith(
         fontSize: (baseStyle.fontSize ?? 16) * scale,
         fontWeight: FontWeight.w800,
-        letterSpacing: -0.3,
+        letterSpacing: -0.35,
       );
+
+      final prefixStyle = isCursorOnLine
+          ? headingStyle.copyWith(color: syntaxColor, fontWeight: FontWeight.w500)
+          : hiddenSyntaxStyle;
 
       return TextSpan(
         style: headingStyle,
         children: [
-          TextSpan(text: hashes, style: headingStyle.copyWith(color: syntaxColor, fontWeight: FontWeight.normal)),
-          TextSpan(text: space, style: headingStyle),
-          ..._formatInline(content, headingStyle, activeBlue, syntaxColor),
+          TextSpan(text: '$hashes$space', style: prefixStyle),
+          ..._formatInline(
+            text: content,
+            contentStart: lineStart + prefixLen,
+            selStart: selStart,
+            selEnd: selEnd,
+            baseStyle: headingStyle,
+            activeBlue: activeBlue,
+            syntaxColor: syntaxColor,
+            hiddenSyntaxStyle: hiddenSyntaxStyle,
+            highlightBg: highlightBg,
+            codeBg: codeBg,
+          ),
         ],
       );
     }
@@ -87,13 +155,15 @@ class MarkdownTextEditingController extends TextEditingController {
     final checkMatch = RegExp(r'^(\[([ xX])\])(\s+)(.*)$').firstMatch(line);
     if (checkMatch != null) {
       final isDone = checkMatch.group(2)!.toLowerCase() == 'x';
+      final prefix = checkMatch.group(1)!;
       final space = checkMatch.group(3)!;
       final content = checkMatch.group(4)!;
+      final prefixLen = prefix.length + space.length;
 
       final checkStyle = isDone
           ? baseStyle.copyWith(
               decoration: TextDecoration.lineThrough,
-              color: baseStyle.color?.withValues(alpha: 0.55),
+              color: baseStyle.color?.withValues(alpha: 0.52),
             )
           : baseStyle;
 
@@ -101,24 +171,36 @@ class MarkdownTextEditingController extends TextEditingController {
         style: checkStyle,
         children: [
           TextSpan(
-            text: isDone ? '[x]' : '[ ]',
+            text: prefix,
             style: baseStyle.copyWith(
               color: isDone ? activeBlue : syntaxColor,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w700,
             ),
           ),
           TextSpan(text: space, style: checkStyle),
-          ..._formatInline(content, checkStyle, activeBlue, syntaxColor),
+          ..._formatInline(
+            text: content,
+            contentStart: lineStart + prefixLen,
+            selStart: selStart,
+            selEnd: selEnd,
+            baseStyle: checkStyle,
+            activeBlue: activeBlue,
+            syntaxColor: syntaxColor,
+            hiddenSyntaxStyle: hiddenSyntaxStyle,
+            highlightBg: highlightBg,
+            codeBg: codeBg,
+          ),
         ],
       );
     }
 
-    // 3. Bullet list items (- item, * item)
+    // 3. Bullet list items (- item, * item, + item)
     final bulletMatch = RegExp(r'^([\*\-\+])(\s+)(.*)$').firstMatch(line);
     if (bulletMatch != null) {
       final bullet = bulletMatch.group(1)!;
       final space = bulletMatch.group(2)!;
       final content = bulletMatch.group(3)!;
+      final prefixLen = bullet.length + space.length;
 
       return TextSpan(
         style: baseStyle,
@@ -127,11 +209,22 @@ class MarkdownTextEditingController extends TextEditingController {
             text: bullet,
             style: baseStyle.copyWith(
               color: activeBlue,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w900,
             ),
           ),
           TextSpan(text: space, style: baseStyle),
-          ..._formatInline(content, baseStyle, activeBlue, syntaxColor),
+          ..._formatInline(
+            text: content,
+            contentStart: lineStart + prefixLen,
+            selStart: selStart,
+            selEnd: selEnd,
+            baseStyle: baseStyle,
+            activeBlue: activeBlue,
+            syntaxColor: syntaxColor,
+            hiddenSyntaxStyle: hiddenSyntaxStyle,
+            highlightBg: highlightBg,
+            codeBg: codeBg,
+          ),
         ],
       );
     }
@@ -142,6 +235,7 @@ class MarkdownTextEditingController extends TextEditingController {
       final numPrefix = numberMatch.group(1)!;
       final space = numberMatch.group(2)!;
       final content = numberMatch.group(3)!;
+      final prefixLen = numPrefix.length + space.length;
 
       return TextSpan(
         style: baseStyle,
@@ -150,11 +244,22 @@ class MarkdownTextEditingController extends TextEditingController {
             text: numPrefix,
             style: baseStyle.copyWith(
               color: activeBlue,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w700,
             ),
           ),
           TextSpan(text: space, style: baseStyle),
-          ..._formatInline(content, baseStyle, activeBlue, syntaxColor),
+          ..._formatInline(
+            text: content,
+            contentStart: lineStart + prefixLen,
+            selStart: selStart,
+            selEnd: selEnd,
+            baseStyle: baseStyle,
+            activeBlue: activeBlue,
+            syntaxColor: syntaxColor,
+            hiddenSyntaxStyle: hiddenSyntaxStyle,
+            highlightBg: highlightBg,
+            codeBg: codeBg,
+          ),
         ],
       );
     }
@@ -165,10 +270,11 @@ class MarkdownTextEditingController extends TextEditingController {
       final quoteSymbol = quoteMatch.group(1)!;
       final space = quoteMatch.group(2)!;
       final content = quoteMatch.group(3)!;
+      final prefixLen = quoteSymbol.length + space.length;
 
       final quoteStyle = baseStyle.copyWith(
         fontStyle: FontStyle.italic,
-        color: baseStyle.color?.withValues(alpha: 0.85),
+        color: baseStyle.color?.withValues(alpha: 0.78),
       );
 
       return TextSpan(
@@ -176,32 +282,60 @@ class MarkdownTextEditingController extends TextEditingController {
         children: [
           TextSpan(
             text: quoteSymbol,
-            style: quoteStyle.copyWith(color: activeBlue, fontWeight: FontWeight.bold),
+            style: quoteStyle.copyWith(color: activeBlue, fontWeight: FontWeight.w900),
           ),
           TextSpan(text: space, style: quoteStyle),
-          ..._formatInline(content, quoteStyle, activeBlue, syntaxColor),
+          ..._formatInline(
+            text: content,
+            contentStart: lineStart + prefixLen,
+            selStart: selStart,
+            selEnd: selEnd,
+            baseStyle: quoteStyle,
+            activeBlue: activeBlue,
+            syntaxColor: syntaxColor,
+            hiddenSyntaxStyle: hiddenSyntaxStyle,
+            highlightBg: highlightBg,
+            codeBg: codeBg,
+          ),
         ],
       );
     }
 
-    // Default paragraph line with inline formatting
+    // Default paragraph line with live inline formatting
     return TextSpan(
       style: baseStyle,
-      children: _formatInline(line, baseStyle, activeBlue, syntaxColor),
+      children: _formatInline(
+        text: line,
+        contentStart: lineStart,
+        selStart: selStart,
+        selEnd: selEnd,
+        baseStyle: baseStyle,
+        activeBlue: activeBlue,
+        syntaxColor: syntaxColor,
+        hiddenSyntaxStyle: hiddenSyntaxStyle,
+        highlightBg: highlightBg,
+        codeBg: codeBg,
+      ),
     );
   }
 
-  List<TextSpan> _formatInline(
-    String text,
-    TextStyle baseStyle,
-    Color activeBlue,
-    Color syntaxColor,
-  ) {
+  List<TextSpan> _formatInline({
+    required String text,
+    required int contentStart,
+    required int selStart,
+    required int selEnd,
+    required TextStyle baseStyle,
+    required Color activeBlue,
+    required Color syntaxColor,
+    required TextStyle hiddenSyntaxStyle,
+    required Color highlightBg,
+    required Color codeBg,
+  }) {
     if (text.isEmpty) return [TextSpan(text: '', style: baseStyle)];
 
     final spans = <TextSpan>[];
     final inlineRegex = RegExp(
-      r'(\*\*[^\n]+?\*\*)|(\*[^\*\n]+?\*)|(~~[^\n]+?~~)|(`[^\n`]+?`)|(\[[^\]\n]+?\]\([^\)\n]+?\))',
+      r'(\*\*[^\n]+?\*\*)|(==[^\n]+?==)|(\+\+[^\n]+?\+\+)|(<u>[^\n]+?</u>)|(\*[^\*\n]+?\*)|(~~[^\n]+?~~)|(`[^\n`]+?`)|(\[[^\]\n]+?\]\([^\)\n]+?\))',
     );
 
     int lastIndex = 0;
@@ -215,71 +349,119 @@ class MarkdownTextEditingController extends TextEditingController {
       }
 
       final matchedStr = match.group(0)!;
+      final tokenAbsStart = contentStart + match.start;
+      final tokenAbsEnd = contentStart + match.end;
+      final isCursorInsideToken =
+          selStart != -1 && selEnd >= tokenAbsStart && selStart <= tokenAbsEnd;
+      final delimStyle = isCursorInsideToken
+          ? baseStyle.copyWith(color: syntaxColor)
+          : hiddenSyntaxStyle;
 
       if (matchedStr.startsWith('**') && matchedStr.endsWith('**') && matchedStr.length >= 4) {
-        // Bold
         final inner = matchedStr.substring(2, matchedStr.length - 2);
         spans.add(TextSpan(
           children: [
-            TextSpan(text: '**', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '**', style: delimStyle),
             TextSpan(text: inner, style: baseStyle.copyWith(fontWeight: FontWeight.w800)),
-            TextSpan(text: '**', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '**', style: delimStyle),
+          ],
+        ));
+      } else if (matchedStr.startsWith('==') && matchedStr.endsWith('==') && matchedStr.length >= 4) {
+        // Highlight
+        final inner = matchedStr.substring(2, matchedStr.length - 2);
+        spans.add(TextSpan(
+          children: [
+            TextSpan(text: '==', style: delimStyle),
+            TextSpan(
+              text: inner,
+              style: baseStyle.copyWith(backgroundColor: highlightBg),
+            ),
+            TextSpan(text: '==', style: delimStyle),
+          ],
+        ));
+      } else if (matchedStr.startsWith('++') && matchedStr.endsWith('++') && matchedStr.length >= 4) {
+        // Underline (short syntax)
+        final inner = matchedStr.substring(2, matchedStr.length - 2);
+        spans.add(TextSpan(
+          children: [
+            TextSpan(text: '++', style: delimStyle),
+            TextSpan(
+              text: inner,
+              style: baseStyle.copyWith(
+                decoration: TextDecoration.underline,
+                decorationThickness: 1.5,
+              ),
+            ),
+            TextSpan(text: '++', style: delimStyle),
+          ],
+        ));
+      } else if (matchedStr.startsWith('<u>') && matchedStr.endsWith('</u>') && matchedStr.length >= 7) {
+        // Underline (HTML markdown syntax)
+        final inner = matchedStr.substring(3, matchedStr.length - 4);
+        spans.add(TextSpan(
+          children: [
+            TextSpan(text: '<u>', style: delimStyle),
+            TextSpan(
+              text: inner,
+              style: baseStyle.copyWith(
+                decoration: TextDecoration.underline,
+                decorationThickness: 1.5,
+              ),
+            ),
+            TextSpan(text: '</u>', style: delimStyle),
           ],
         ));
       } else if (matchedStr.startsWith('*') && matchedStr.endsWith('*') && matchedStr.length >= 2) {
-        // Italic
         final inner = matchedStr.substring(1, matchedStr.length - 1);
         spans.add(TextSpan(
           children: [
-            TextSpan(text: '*', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '*', style: delimStyle),
             TextSpan(text: inner, style: baseStyle.copyWith(fontStyle: FontStyle.italic)),
-            TextSpan(text: '*', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '*', style: delimStyle),
           ],
         ));
       } else if (matchedStr.startsWith('~~') && matchedStr.endsWith('~~') && matchedStr.length >= 4) {
-        // Strikethrough
         final inner = matchedStr.substring(2, matchedStr.length - 2);
         spans.add(TextSpan(
           children: [
-            TextSpan(text: '~~', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '~~', style: delimStyle),
             TextSpan(text: inner, style: baseStyle.copyWith(decoration: TextDecoration.lineThrough)),
-            TextSpan(text: '~~', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '~~', style: delimStyle),
           ],
         ));
       } else if (matchedStr.startsWith('`') && matchedStr.endsWith('`') && matchedStr.length >= 2) {
-        // Inline code
         final inner = matchedStr.substring(1, matchedStr.length - 1);
         spans.add(TextSpan(
           children: [
-            TextSpan(text: '`', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '`', style: delimStyle),
             TextSpan(
               text: inner,
               style: baseStyle.copyWith(
                 fontFamily: 'monospace',
-                backgroundColor: activeBlue.withValues(alpha: 0.12),
+                fontSize: (baseStyle.fontSize ?? 16) * 0.9,
+                backgroundColor: codeBg,
+                color: activeBlue,
               ),
             ),
-            TextSpan(text: '`', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '`', style: delimStyle),
           ],
         ));
       } else if (matchedStr.startsWith('[') && matchedStr.contains('](') && matchedStr.endsWith(')')) {
-        // Link [label](url)
-        final labelEnd = matchedStr.indexOf('](');
-        final label = matchedStr.substring(1, labelEnd);
-        final url = matchedStr.substring(labelEnd + 2, matchedStr.length - 1);
-
+        final closeBracket = matchedStr.indexOf(']');
+        final label = matchedStr.substring(1, closeBracket);
+        final urlPart = matchedStr.substring(closeBracket + 1);
         spans.add(TextSpan(
           children: [
-            TextSpan(text: '[', style: baseStyle.copyWith(color: syntaxColor)),
+            TextSpan(text: '[', style: delimStyle),
             TextSpan(
               text: label,
               style: baseStyle.copyWith(
                 color: activeBlue,
                 decoration: TextDecoration.underline,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
             ),
-            TextSpan(text: ']($url)', style: baseStyle.copyWith(color: syntaxColor, fontSize: (baseStyle.fontSize ?? 16) * 0.85)),
+            TextSpan(text: ']$urlPart', style: delimStyle),
           ],
         ));
       } else {

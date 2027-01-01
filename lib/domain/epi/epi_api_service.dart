@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:drift/drift.dart' as drift;
 import '../../data/database/database.dart';
 import '../../data/providers.dart';
+import '../../data/repository/budget_repository.dart';
+import '../budget/budget_constants.dart';
 import '../../domain/models/note_model.dart';
 import '../../domain/models/task_subitem.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,40 +79,62 @@ class EpiApiService {
       'viewMode': b.defaultViewMode,
     }).toList();
 
-    // 2. "About Me" Note: Find or auto-create, strictly non-locked
+    // 2. "About Me" Note: Find or auto-create atomically (fixed ID prevents race duplicates)
+    const aboutMeSingletonId = 'epi_about_me_profile';
+    const defaultPlaceholder =
+        'Preferences, routines, background, and goals learned by Epi.';
     final allNotes = await pinDao.getAllNotes();
-    PinEntity? aboutMePin;
+    final matchingAboutMe = <PinEntity>[];
     for (final note in allNotes) {
       if (note.isLocked) continue;
+      if (note.id == aboutMeSingletonId) {
+        matchingAboutMe.insert(0, note);
+        continue;
+      }
       final blocks = NoteDocument.decodeBlocks(note.content ?? '');
       if (blocks.isNotEmpty) {
         final title = blocks.first.text.trim().toLowerCase();
         if (title == 'about me' || title == '# about me') {
-          aboutMePin = note;
-          break;
+          matchingAboutMe.add(note);
         }
       }
     }
 
+    // Deduplicate any untouched duplicate default "About Me" notes from earlier race conditions
+    if (matchingAboutMe.length > 1) {
+      for (final extra in matchingAboutMe.skip(1)) {
+        final plain = NoteDocument.extractPlainText(extra.content ?? '').trim();
+        if (plain == 'About Me $defaultPlaceholder' ||
+            plain == 'About Me\n$defaultPlaceholder' ||
+            plain == defaultPlaceholder ||
+            plain.isEmpty) {
+          await pinDao.deletePin(extra.id);
+        }
+      }
+    }
+
+    final PinEntity? aboutMePin =
+        matchingAboutMe.isNotEmpty ? matchingAboutMe.first : null;
+
     String aboutMeContent = '';
     if (aboutMePin == null) {
-      // Auto-create on first Epi usage so both user and Epi have it immediately
-      final newId = DateTime.now().millisecondsSinceEpoch.toString();
+      // Auto-create with a deterministic singleton ID + insertOrIgnore so concurrent
+      // startup calls can NEVER insert duplicate "About Me" notes.
       final initialBlocks = [
         NoteBlock(type: BlockType.heading, text: 'About Me'),
         NoteBlock(
           type: BlockType.paragraph,
-          text: 'Preferences, routines, background, and goals learned by Epi.',
+          text: defaultPlaceholder,
         ),
       ];
       final contentJson = NoteDocument.encode(NoteDocumentPayload(blocks: initialBlocks));
-      await pinDao.insertPin(PinsCompanion.insert(
-        id: newId,
+      await pinDao.insertPinOrIgnore(PinsCompanion.insert(
+        id: aboutMeSingletonId,
         type: 'note',
         content: drift.Value(contentJson),
         tags: const drift.Value('Profile'),
       ));
-      aboutMeContent = 'About Me\nPreferences, routines, background, and goals learned by Epi.';
+      aboutMeContent = 'About Me\n$defaultPlaceholder';
     } else {
       final blocks = NoteDocument.decodeBlocks(aboutMePin.content ?? '');
       aboutMeContent = NoteDocument.exportToMarkdown(blocks);
@@ -319,6 +343,90 @@ class EpiApiService {
       };
     }
 
+    // Build Budget Journal context snapshot (respects user privacy opt-out)
+    Map<String, dynamic> budgetContext = {};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final allowEpiBudget = prefs.getBool('budget_epi_access_enabled') ?? true;
+      if (allowEpiBudget) {
+        await ref.read(budgetRepositoryProvider).ensureSeeded();
+        final budgetDao = ref.read(budgetDaoProvider);
+        final bSettings = await budgetDao.getSettings(BudgetConstants.settingsId);
+        final bAccounts = await budgetDao.getAllAccounts();
+        final bEntries = await budgetDao.getAllEntries();
+        final bPlanned = await budgetDao.getAllPlannedItems();
+        final bSummary = BudgetSummary.compute(
+          settings: bSettings,
+          accounts: bAccounts,
+          entries: bEntries,
+          plannedItems: bPlanned,
+        );
+        final acctNames = {for (final a in bAccounts) a.id: a.name};
+        final todayStart = DateTime(now.year, now.month, now.day);
+        final daysLeft =
+            (bSummary.windowEnd.difference(todayStart).inDays + 1).clamp(1, 365);
+        final dailyFree = bSummary.freeToSpendMinor / 100.0 / daysLeft;
+
+        budgetContext = {
+          'currencyCode': bSummary.currencyCode,
+          'currencySymbol': bSummary.currencySymbol,
+          'totalBalance': bSummary.balanceMinor / 100.0,
+          'freeToSpend': bSummary.freeToSpendMinor / 100.0,
+          'daysLeftInWindow': daysLeft,
+          'dailyFreeToSpend': double.parse(dailyFree.toStringAsFixed(2)),
+          'upcomingExceedsBalance': bSummary.freeToSpendMinor < 0,
+          'upcomingOut': bSummary.upcomingOutMinor / 100.0,
+          'totalIn': bSummary.totalInMinor / 100.0,
+          'totalOut': bSummary.totalOutMinor / 100.0,
+          'windowLabel': bSummary.windowLabel,
+          'fallbackWindow': bSettings?.fallbackWindow ?? 'week',
+          'nextIncomeDate': bSettings?.nextIncomeDate?.toIso8601String(),
+          'accounts': bSummary.accountSummaries
+              .map((s) => {
+                    'id': s.account.id,
+                    'name': s.account.name,
+                    'kind': s.account.kind,
+                    'balance': s.balanceMinor / 100.0,
+                    'includeInTotal': s.account.includeInTotal,
+                  })
+              .toList(),
+          'totalsByKind': {
+            for (final kv in bSummary.totalsByKind.entries)
+              kv.key: kv.value / 100.0,
+          },
+          'plannedItems': bPlanned
+              .where((p) => !p.isPaid)
+              .map((p) => {
+                    'id': p.id,
+                    'title': p.title,
+                    'type': p.type,
+                    'amount': p.amountMinor / 100.0,
+                    'category': p.category,
+                    'accountId': p.accountId,
+                    'accountName': acctNames[p.accountId],
+                    'tags': p.tags,
+                    'dueDate': p.dueDate?.toIso8601String(),
+                    'recurrenceRule': p.recurrenceRule,
+                  })
+              .toList(),
+          'recentEntries': bEntries
+              .take(25)
+              .map((e) => {
+                    'id': e.id,
+                    'type': e.type,
+                    'amount': e.amountMinor / 100.0,
+                    'category': e.category,
+                    'accountId': e.accountId,
+                    'accountName': acctNames[e.accountId],
+                    'tags': e.tags,
+                    'note': e.note,
+                    'occurredAt': e.occurredAt.toIso8601String(),
+                  })
+              .toList(),
+        };
+      }
+    } catch (_) {}
+
     return {
       'currentTime': localIso,
       'formattedLocalTime': humanReadable,
@@ -335,6 +443,7 @@ class EpiApiService {
       'tasks': taskContextList,
       'notes': noteContextList,
       'scheduleSlots': scheduleSlots,
+      'budgetJournal': budgetContext,
       'recentActions': <String>[],
       if (attachedItems != null && attachedItems.isNotEmpty)
         'attachedItems': attachedItems.map((a) => a.toJson()).toList(),

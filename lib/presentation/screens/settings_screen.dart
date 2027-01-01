@@ -486,14 +486,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               final isSelected = colorOption == activeColor;
                               final palette = colorOption.palette;
 
-                              return InkWell(
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
                                 onTap: () {
-                                  ref
-                                      .read(appPrimaryColorProvider.notifier)
-                                      .setPrimaryColor(colorOption);
+                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                    ref
+                                        .read(appPrimaryColorProvider.notifier)
+                                        .setPrimaryColor(colorOption);
+                                  });
                                 },
-                                borderRadius: BorderRadius.circular(12),
-                                child: Container(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                   decoration: BoxDecoration(
                                     color: isSelected

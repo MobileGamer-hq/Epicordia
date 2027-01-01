@@ -1,13 +1,55 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
+import '../../data/repository/budget_repository.dart';
 
-/// The type-selector "Create" screen — routes to Note / Task / Board creation
-class CreateScreen extends StatelessWidget {
+/// The type-selector "Create" screen — routes to Note / Task / Board / Budget creation
+class CreateScreen extends ConsumerWidget {
   const CreateScreen({super.key});
 
+  Future<void> _showCreateBudgetJournalDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final controller = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('New Budget Journal'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            hintText: 'e.g. 2026 Budget, May Budget...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 350), controller.dispose);
+
+    if (title == null || title.isEmpty || !context.mounted) return;
+    final pinId = await ref
+        .read(budgetRepositoryProvider)
+        .createBudgetJournal(title: title);
+    if (context.mounted) {
+      context.push('/budget-journal/$pinId');
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgApp = isDark ? EpicordiaColors.surfaceAppDark : EpicordiaColors.surfaceAppLight;
     final textPrimary = isDark ? EpicordiaColors.textPrimaryDark : EpicordiaColors.textPrimaryLight;
@@ -76,6 +118,18 @@ class CreateScreen extends StatelessWidget {
                       description: 'Canvas for visual workspace cards.',
                       previewWidget: const _BoardPreview(),
                       onTap: () => context.push('/create/board'),
+                    ),
+                    const SizedBox(height: 16),
+                    _CreateTypeCard(
+                      icon: Icons.account_balance_wallet_outlined,
+                      iconColor: isDark ? const Color(0xFF8CCFB4) : const Color(0xFF3E9C78),
+                      iconBg: isDark
+                          ? const Color(0xFF3E9C78).withValues(alpha: 0.2)
+                          : const Color(0xFFE7F5EF),
+                      title: 'Budget Journal',
+                      description: 'Track balances, accounts, and spending.',
+                      previewWidget: const _BudgetPreview(),
+                      onTap: () => _showCreateBudgetJournalDialog(context, ref),
                     ),
                     const SizedBox(height: 16),
                     _CreateTypeCard(
@@ -195,6 +249,65 @@ class _CreateTypeCardState extends State<_CreateTypeCard> {
 }
 
 // ── Preview thumbnails ─────────────────────────────────────────────────
+class _BudgetPreview extends StatelessWidget {
+  const _BudgetPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sunkenBg = isDark
+        ? EpicordiaColors.surfaceSunkenDark
+        : EpicordiaColors.surfaceSunkenLight;
+    final green = isDark ? const Color(0xFF8CCFB4) : const Color(0xFF3E9C78);
+    final red = isDark ? const Color(0xFFE0A5A5) : const Color(0xFFC96A6A);
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: sunkenBg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 10,
+            width: 54,
+            decoration: BoxDecoration(
+              color: isDark ? EpicordiaColors.blue400 : EpicordiaColors.blue600,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: green.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Container(
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: red.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TaskPreview extends StatelessWidget {
   const _TaskPreview();
 

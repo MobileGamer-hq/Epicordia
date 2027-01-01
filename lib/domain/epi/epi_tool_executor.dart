@@ -16,6 +16,8 @@ import 'epi_models.dart';
 import 'epi_action_log.dart';
 import '../services/notification_service.dart';
 import '../../data/repository/board_repository.dart';
+import '../../data/repository/budget_repository.dart';
+import '../budget/budget_constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'epi_chat_controller.dart';
 
@@ -156,6 +158,34 @@ class EpiToolExecutor {
         case 'open_screen':
         case 'navigate_to':
           return await _executeOpenScreen(context, action);
+
+        // ── Budget Journal full control ───────────────────────────────────
+        case 'budget_add_entry':
+          return await _executeBudgetAddEntry(action);
+        case 'budget_update_entry':
+          return await _executeBudgetUpdateEntry(action);
+        case 'budget_delete_entry':
+          return await _executeBudgetDeleteEntry(action);
+        case 'budget_add_planned':
+          return await _executeBudgetAddPlanned(action);
+        case 'budget_mark_paid':
+          return await _executeBudgetMarkPaid(action);
+        case 'budget_delete_planned':
+          return await _executeBudgetDeletePlanned(action);
+        case 'budget_create_account':
+          return await _executeBudgetCreateAccount(action);
+        case 'budget_update_account':
+          return await _executeBudgetUpdateAccount(action);
+        case 'budget_delete_account':
+          return await _executeBudgetDeleteAccount(action);
+        case 'budget_transfer':
+          return await _executeBudgetTransfer(action);
+        case 'budget_update_settings':
+          return await _executeBudgetUpdateSettings(action);
+        case 'budget_adjust_balance':
+          return await _executeBudgetAdjustBalance(action);
+        case 'budget_get_summary':
+          return await _executeBudgetGetSummary(action);
 
         default:
           return EpiActionExecutionRecord(
@@ -1492,8 +1522,8 @@ class EpiToolExecutor {
         timestamp: DateTime.now(),
       );
     } else {
-      final newId = DateTime.now().millisecondsSinceEpoch.toString();
-      await pinDao.insertPin(PinsCompanion.insert(
+      const newId = 'epi_about_me_profile';
+      await pinDao.insertPinOrIgnore(PinsCompanion.insert(
         id: newId,
         type: 'note',
         content: drift.Value(contentJson),
@@ -2213,6 +2243,13 @@ class EpiToolExecutor {
         screenDisplayName = 'Create Alarm';
         break;
 
+      case 'budget':
+      case 'budget_journal':
+      case 'expense_journal':
+        targetRoute = '/budget-journal';
+        screenDisplayName = 'Budget Journal';
+        break;
+
       default:
         targetRoute = '/';
         screenDisplayName = 'Dashboard';
@@ -2228,6 +2265,498 @@ class EpiToolExecutor {
       action: action,
       status: ActionExecutionStatus.success,
       message: 'Opening $screenDisplayName',
+      timestamp: DateTime.now(),
+    );
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // BUDGET JOURNAL TOOL IMPLEMENTATIONS
+  // ──────────────────────────────────────────────────────────────────────────
+
+  int? _parseAmountMinorParam(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is num) {
+      if (raw <= 0) return null;
+      return (raw.toDouble() * 100).round();
+    }
+    return BudgetConstants.parseToMinor(raw.toString());
+  }
+
+  Future<String?> _resolveBudgetAccountId(dynamic idOrName) async {
+    if (idOrName == null) return null;
+    final query = idOrName.toString().trim();
+    if (query.isEmpty) return null;
+    final accounts = await ref.read(budgetDaoProvider).getAllAccounts();
+    for (final a in accounts) {
+      if (a.id == query || a.name.toLowerCase() == query.toLowerCase()) {
+        return a.id;
+      }
+    }
+    for (final a in accounts) {
+      if (a.name.toLowerCase().contains(query.toLowerCase()) ||
+          a.kind.toLowerCase() == query.toLowerCase()) {
+        return a.id;
+      }
+    }
+    return null;
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetAddEntry(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final type = (p['type']?.toString().toLowerCase() == 'income')
+        ? 'income'
+        : 'expense';
+    final amountMinor = _parseAmountMinorParam(p['amount']);
+    if (amountMinor == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Invalid or missing amount',
+        timestamp: DateTime.now(),
+      );
+    }
+    final category = p['category']?.toString().trim().isNotEmpty == true
+        ? p['category'].toString().trim()
+        : (type == 'income' ? 'Salary' : 'Other');
+    final note = p['note']?.toString();
+    final tags = p['tags'] is List
+        ? (p['tags'] as List).map((e) => e.toString().trim()).join(',')
+        : p['tags']?.toString();
+    final accountId = await _resolveBudgetAccountId(
+      p['account_id'] ?? p['account'] ?? p['account_name'],
+    );
+    final occurredAt = p['occurred_at'] != null
+        ? DateTime.tryParse(p['occurred_at'].toString())
+        : null;
+
+    final entry = await ref.read(budgetRepositoryProvider).addEntry(
+          type: type,
+          amountMinor: amountMinor,
+          category: category,
+          accountId: accountId,
+          tags: tags,
+          note: note,
+          occurredAt: occurredAt,
+        );
+    final sym = ref.read(budgetSummaryProvider).currencySymbol;
+    final formatted = BudgetConstants.formatMinor(amountMinor, symbol: sym);
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Logged ${type == 'income' ? '+' : '-'}$formatted ($category)',
+      createdEntityId: entry?.id,
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetUpdateEntry(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final entryId = p['entry_id']?.toString();
+    if (entryId == null || entryId.isEmpty) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Missing entry_id',
+        timestamp: DateTime.now(),
+      );
+    }
+    final dao = ref.read(budgetDaoProvider);
+    final existing = await dao.getEntry(entryId);
+    if (existing == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Budget entry not found',
+        timestamp: DateTime.now(),
+      );
+    }
+    final newAmount = _parseAmountMinorParam(p['amount']);
+    final newAccountId = await _resolveBudgetAccountId(
+      p['account_id'] ?? p['account'] ?? p['account_name'],
+    );
+    final tags = p['tags'] is List
+        ? (p['tags'] as List).map((e) => e.toString().trim()).join(',')
+        : p['tags']?.toString();
+
+    await ref.read(budgetRepositoryProvider).updateEntry(
+          existing.copyWith(
+            type: p['type']?.toString() ?? existing.type,
+            amountMinor: newAmount ?? existing.amountMinor,
+            category: p['category']?.toString() ?? existing.category,
+            accountId: newAccountId != null
+                ? drift.Value(newAccountId)
+                : const drift.Value.absent(),
+            tags: tags != null ? drift.Value(tags) : const drift.Value.absent(),
+            note: p.containsKey('note')
+                ? drift.Value(p['note']?.toString())
+                : const drift.Value.absent(),
+          ),
+        );
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Updated budget entry',
+      entityIds: [entryId],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetDeleteEntry(
+      EpiActionCall action) async {
+    final entryId = action.parameters['entry_id']?.toString();
+    if (entryId == null || entryId.isEmpty) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Missing entry_id',
+        timestamp: DateTime.now(),
+      );
+    }
+    await ref.read(budgetRepositoryProvider).deleteEntry(entryId);
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Deleted budget entry',
+      entityIds: [entryId],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetAddPlanned(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final title = p['title']?.toString().trim() ?? '';
+    final amountMinor = _parseAmountMinorParam(p['amount']);
+    if (title.isEmpty || amountMinor == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Title and valid amount are required',
+        timestamp: DateTime.now(),
+      );
+    }
+    final accountId = await _resolveBudgetAccountId(
+      p['account_id'] ?? p['account'] ?? p['account_name'],
+    );
+    final dueDate = p['due_date'] != null
+        ? DateTime.tryParse(p['due_date'].toString())
+        : null;
+    final tags = p['tags'] is List
+        ? (p['tags'] as List).map((e) => e.toString().trim()).join(',')
+        : p['tags']?.toString();
+
+    final item = await ref.read(budgetRepositoryProvider).addPlannedItem(
+          title: title,
+          amountMinor: amountMinor,
+          category: p['category']?.toString() ?? 'Bills',
+          type: p['type']?.toString() == 'income' ? 'income' : 'expense',
+          accountId: accountId,
+          tags: tags,
+          dueDate: dueDate,
+          recurrenceRule: p['recurrence_rule']?.toString(),
+          note: p['note']?.toString(),
+        );
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Added planned task "$title"',
+      createdEntityId: item?.id,
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetMarkPaid(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final idOrTitle =
+        (p['planned_id'] ?? p['id'] ?? p['title'])?.toString().trim() ?? '';
+    if (idOrTitle.isEmpty) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Missing planned_id or title',
+        timestamp: DateTime.now(),
+      );
+    }
+    final items = await ref.read(budgetDaoProvider).getAllPlannedItems();
+    BudgetPlannedItemEntity? match;
+    for (final item in items) {
+      if (item.isPaid) continue;
+      if (item.id == idOrTitle ||
+          item.title.toLowerCase().contains(idOrTitle.toLowerCase())) {
+        match = item;
+        break;
+      }
+    }
+    if (match == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Unpaid planned item "$idOrTitle" not found',
+        timestamp: DateTime.now(),
+      );
+    }
+    final actualMinor = _parseAmountMinorParam(p['actual_amount']);
+    await ref
+        .read(budgetRepositoryProvider)
+        .markPlannedItemPaid(match, actualAmountMinor: actualMinor);
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Marked "${match.title}" as paid',
+      entityIds: [match.id],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetDeletePlanned(
+      EpiActionCall action) async {
+    final id = action.parameters['planned_id']?.toString();
+    if (id == null || id.isEmpty) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Missing planned_id',
+        timestamp: DateTime.now(),
+      );
+    }
+    final item = await ref.read(budgetDaoProvider).getPlannedItem(id);
+    if (item == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Planned item not found',
+        timestamp: DateTime.now(),
+      );
+    }
+    await ref.read(budgetRepositoryProvider).deletePlannedItem(item);
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Deleted planned item "${item.title}"',
+      entityIds: [id],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetCreateAccount(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final name = p['name']?.toString().trim() ?? '';
+    if (name.isEmpty) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Account name is required',
+        timestamp: DateTime.now(),
+      );
+    }
+    final kind = p['kind']?.toString().toLowerCase() ?? 'bank';
+    final kindDef = BudgetConstants.accountKindFor(kind);
+    final startingMinor = _parseAmountMinorParam(p['starting_balance']) ?? 0;
+    final includeInTotal = p['include_in_total'] is bool
+        ? p['include_in_total'] as bool
+        : true;
+
+    final acct = await ref.read(budgetRepositoryProvider).addAccount(
+          name: name,
+          kind: kindDef.kind,
+          startingBalanceMinor: startingMinor,
+          includeInTotal: includeInTotal,
+          colorValue: kindDef.color.toARGB32(),
+        );
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Created ${kindDef.label.toLowerCase()} account "$name"',
+      createdEntityId: acct?.id,
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetUpdateAccount(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final acctId = await _resolveBudgetAccountId(
+      p['account_id'] ?? p['name'] ?? p['current_name'],
+    );
+    if (acctId == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Account not found',
+        timestamp: DateTime.now(),
+      );
+    }
+    final acct = await ref.read(budgetDaoProvider).getAccount(acctId);
+    if (acct == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Account not found',
+        timestamp: DateTime.now(),
+      );
+    }
+    final newStart = _parseAmountMinorParam(p['starting_balance']);
+    await ref.read(budgetRepositoryProvider).updateAccount(
+          acct.copyWith(
+            name: p['new_name']?.toString() ?? acct.name,
+            kind: p['kind']?.toString().toLowerCase() ?? acct.kind,
+            startingBalanceMinor: newStart ?? acct.startingBalanceMinor,
+            includeInTotal: p['include_in_total'] is bool
+                ? p['include_in_total'] as bool
+                : acct.includeInTotal,
+          ),
+        );
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Updated account "${acct.name}"',
+      entityIds: [acct.id],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetDeleteAccount(
+      EpiActionCall action) async {
+    final acctId = await _resolveBudgetAccountId(
+      action.parameters['account_id'] ?? action.parameters['name'],
+    );
+    if (acctId == null || acctId == BudgetConstants.defaultAccountId) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Cannot delete the default account or account not found',
+        timestamp: DateTime.now(),
+      );
+    }
+    await ref.read(budgetRepositoryProvider).deleteAccount(acctId);
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Deleted account',
+      entityIds: [acctId],
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetTransfer(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final fromId = await _resolveBudgetAccountId(p['from_account']);
+    final toId = await _resolveBudgetAccountId(p['to_account']);
+    final amountMinor = _parseAmountMinorParam(p['amount']);
+    if (fromId == null || toId == null || amountMinor == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Valid from_account, to_account, and amount are required',
+        timestamp: DateTime.now(),
+      );
+    }
+    await ref.read(budgetRepositoryProvider).transferBetweenAccounts(
+          fromAccountId: fromId,
+          toAccountId: toId,
+          amountMinor: amountMinor,
+          note: p['note']?.toString(),
+        );
+    final sym = ref.read(budgetSummaryProvider).currencySymbol;
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message:
+          'Transferred ${BudgetConstants.formatMinor(amountMinor, symbol: sym)}',
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetUpdateSettings(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    String? currencyCode;
+    String? currencySymbol;
+    if (p['currency_code'] != null) {
+      final c = BudgetConstants.currencyFor(p['currency_code'].toString());
+      currencyCode = c.code;
+      currencySymbol = c.symbol;
+    }
+    final startingMinor = _parseAmountMinorParam(p['starting_balance']);
+    final nextIncome = p['next_income_date'] != null
+        ? DateTime.tryParse(p['next_income_date'].toString())
+        : null;
+
+    await ref.read(budgetRepositoryProvider).updateSettings(
+          currencyCode: currencyCode,
+          currencySymbol: currencySymbol,
+          startingBalanceMinor: startingMinor,
+          fallbackWindow: p['fallback_window']?.toString(),
+          nextIncomeDate: nextIncome,
+          clearNextIncomeDate: p['clear_next_income_date'] == true,
+        );
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message: 'Updated budget settings',
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetAdjustBalance(
+      EpiActionCall action) async {
+    final p = action.parameters;
+    final raw = p['actual_balance'];
+    int? targetMinor;
+    if (raw == 0 || raw == '0' || raw == '0.0' || raw == '0.00') {
+      targetMinor = 0;
+    } else {
+      targetMinor = _parseAmountMinorParam(raw);
+    }
+    if (targetMinor == null) {
+      return EpiActionExecutionRecord(
+        action: action,
+        status: ActionExecutionStatus.failed,
+        message: 'Valid actual_balance is required',
+        timestamp: DateTime.now(),
+      );
+    }
+    final accountId = await _resolveBudgetAccountId(
+      p['account_id'] ?? p['account'] ?? p['account_name'],
+    );
+    await ref
+        .read(budgetRepositoryProvider)
+        .adjustBalance(targetMinor, accountId: accountId);
+    final sym = ref.read(budgetSummaryProvider).currencySymbol;
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message:
+          'Adjusted balance to ${BudgetConstants.formatMinor(targetMinor, symbol: sym)}',
+      timestamp: DateTime.now(),
+    );
+  }
+
+  Future<EpiActionExecutionRecord> _executeBudgetGetSummary(
+      EpiActionCall action) async {
+    await ref.read(budgetRepositoryProvider).ensureSeeded();
+    final dao = ref.read(budgetDaoProvider);
+    final summary = BudgetSummary.compute(
+      settings: await dao.getSettings(BudgetConstants.settingsId),
+      accounts: await dao.getAllAccounts(),
+      entries: await dao.getAllEntries(),
+      plannedItems: await dao.getAllPlannedItems(),
+    );
+    final sym = summary.currencySymbol;
+    final acctLines = summary.accountSummaries
+        .map((s) =>
+            '${s.account.name} (${s.account.kind}): ${BudgetConstants.formatMinor(s.balanceMinor, symbol: sym)}')
+        .join('; ');
+    return EpiActionExecutionRecord(
+      action: action,
+      status: ActionExecutionStatus.success,
+      message:
+          'Total: ${BudgetConstants.formatMinor(summary.balanceMinor, symbol: sym)} | Free to spend: ${BudgetConstants.formatMinor(summary.freeToSpendMinor, symbol: sym)} | Upcoming: ${BudgetConstants.formatMinor(summary.upcomingOutMinor, symbol: sym)} | Accounts: $acctLines',
       timestamp: DateTime.now(),
     );
   }

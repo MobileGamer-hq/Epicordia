@@ -7,6 +7,7 @@ import '../../../core/app_lock_provider.dart';
 import '../../../domain/state/journaling_provider.dart';
 import '../../../core/utils/markdown_formatter.dart';
 import '../../../domain/models/note_model.dart';
+import '../../../domain/budget/budget_constants.dart';
 import '../../../data/database/database.dart';
 import '../../../data/repository/pin_repository.dart';
 import '../../screens/pin_lock_screen.dart';
@@ -67,6 +68,8 @@ class InteractiveNoteCard extends ConsumerWidget {
         ref.read(unlockedNoteIdsProvider.notifier).markUnlocked(note.id);
         if (onTap != null) {
           onTap!();
+        } else if (note.type == BudgetConstants.pinType) {
+          context.push('/budget-journal/${note.id}');
         } else {
           context.push('/note/${note.id}');
         }
@@ -74,6 +77,8 @@ class InteractiveNoteCard extends ConsumerWidget {
     } else {
       if (onTap != null) {
         onTap!();
+      } else if (note.type == BudgetConstants.pinType) {
+        context.push('/budget-journal/${note.id}');
       } else {
         context.push('/note/${note.id}');
       }

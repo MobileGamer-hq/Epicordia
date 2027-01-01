@@ -6,6 +6,7 @@ import 'dao/pin_dao.dart';
 import 'dao/task_dao.dart';
 import 'dao/connector_dao.dart';
 import 'dao/timetable_dao.dart';
+import 'dao/budget_dao.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -31,6 +32,10 @@ final connectorDaoProvider = Provider<ConnectorDao>((ref) {
 
 final timetableDaoProvider = Provider<TimetableDao>((ref) {
   return ref.watch(databaseProvider).timetableDao;
+});
+
+final budgetDaoProvider = Provider<BudgetDao>((ref) {
+  return ref.watch(databaseProvider).budgetDao;
 });
 
 final allTimetableSlotsProvider = StreamProvider<List<TimetableSlotEntity>>((ref) {

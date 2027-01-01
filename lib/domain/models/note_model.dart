@@ -6,6 +6,7 @@ enum MarkType {
   italic,
   underline,
   strikethrough,
+  highlight,
   link,
 }
 
@@ -480,7 +481,7 @@ class NoteDocument {
     if (line.isEmpty) return _ExtractedLine('', const []);
 
     final RegExp inlinePattern = RegExp(
-      r'(\*\*[^\n]*?\*\*)|(\*[^\*\n]+?\*)|(<u>[^\n]*?</u>)|(~~[^\n]*?~~)|(\[[^\]\n]*?\]\([^\)\n]*?\))',
+      r'(\*\*[^\n]*?\*\*)|(==[^\n]*?==)|(\+\+[^\n]*?\+\+)|(\*[^\*\n]+?\*)|(<u>[^\n]*?</u>)|(~~[^\n]*?~~)|(\[[^\]\n]*?\]\([^\)\n]*?\))',
     );
 
     final marks = <Mark>[];
@@ -500,6 +501,14 @@ class NoteDocument {
         final inner = token.substring(2, token.length - 2);
         sb.write(inner);
         marks.add(Mark(type: MarkType.bold, start: startOffset, end: startOffset + inner.length));
+      } else if (token.startsWith('==') && token.endsWith('==') && token.length >= 4) {
+        final inner = token.substring(2, token.length - 2);
+        sb.write(inner);
+        marks.add(Mark(type: MarkType.highlight, start: startOffset, end: startOffset + inner.length));
+      } else if (token.startsWith('++') && token.endsWith('++') && token.length >= 4) {
+        final inner = token.substring(2, token.length - 2);
+        sb.write(inner);
+        marks.add(Mark(type: MarkType.underline, start: startOffset, end: startOffset + inner.length));
       } else if (token.startsWith('<u>') && token.endsWith('</u>') && token.length >= 7) {
         final inner = token.substring(3, token.length - 4);
         sb.write(inner);
@@ -557,6 +566,9 @@ class NoteDocument {
           break;
         case MarkType.strikethrough:
           result = '$before~~$inner~~$after';
+          break;
+        case MarkType.highlight:
+          result = '$before==$inner==$after';
           break;
         case MarkType.link:
           final href = mark.href ?? '';

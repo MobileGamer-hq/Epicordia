@@ -131,3 +131,84 @@ class SyncTombstones extends Table {
   @override
   Set<Column> get primaryKey => {entityType, entityId};
 }
+
+@DataClassName('BudgetSettingsEntity')
+class BudgetSettings extends Table {
+  TextColumn get id => text()();
+  TextColumn get currencyCode => text().withDefault(const Constant('NGN'))();
+  TextColumn get currencySymbol => text().withDefault(const Constant('₦'))();
+  /// Starting balance stored in integer minor units (e.g., kobo/cents).
+  IntColumn get startingBalanceMinor => integer().withDefault(const Constant(0))();
+  DateTimeColumn get nextIncomeDate => dateTime().nullable()();
+  /// Fallback window when no nextIncomeDate is set: 'week', 'month', or 'next7days'.
+  TextColumn get fallbackWindow => text().withDefault(const Constant('week'))();
+  DateTimeColumn get modifiedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('BudgetAccountEntity')
+class BudgetAccounts extends Table {
+  TextColumn get id => text()();
+  TextColumn get journalId => text().nullable()();
+  TextColumn get name => text().withLength(min: 1, max: 100)();
+  /// 'bank', 'cash', 'savings', 'investment', or 'other'.
+  TextColumn get kind => text().withDefault(const Constant('bank'))();
+  /// Starting balance stored in integer minor units (e.g., kobo/cents).
+  IntColumn get startingBalanceMinor => integer().withDefault(const Constant(0))();
+  BoolColumn get includeInTotal => boolean().withDefault(const Constant(true))();
+  IntColumn get colorValue => integer().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get modifiedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('BudgetPlannedItemEntity')
+class BudgetPlannedItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get journalId => text().nullable()();
+  TextColumn get taskId => text().nullable().references(Tasks, #id, onDelete: KeyAction.setNull)();
+  TextColumn get accountId => text().nullable()();
+  TextColumn get title => text().withLength(min: 1, max: 255)();
+  /// 'expense' or 'income'
+  TextColumn get type => text().withDefault(const Constant('expense'))();
+  /// Planned amount in integer minor units (positive magnitude).
+  IntColumn get amountMinor => integer()();
+  TextColumn get category => text().withDefault(const Constant('Other'))();
+  TextColumn get tags => text().nullable()();
+  DateTimeColumn get dueDate => dateTime().nullable()();
+  /// Null / '' for one-off, or 'daily', 'weekly', 'monthly'.
+  TextColumn get recurrenceRule => text().nullable()();
+  BoolColumn get isPaid => boolean().withDefault(const Constant(false))();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get modifiedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('BudgetEntryEntity')
+class BudgetEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get journalId => text().nullable()();
+  TextColumn get accountId => text().nullable()();
+  /// 'expense', 'income', or 'adjustment'
+  TextColumn get type => text()();
+  /// Amount in integer minor units (positive for expense/income; signed delta for adjustment).
+  IntColumn get amountMinor => integer()();
+  TextColumn get category => text().withDefault(const Constant('Other'))();
+  /// Optional comma-separated tags (e.g. 'savings,investment').
+  TextColumn get tags => text().nullable()();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get occurredAt => dateTime()();
+  TextColumn get plannedItemId => text().nullable().references(BudgetPlannedItems, #id, onDelete: KeyAction.setNull)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get modifiedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
